@@ -774,6 +774,13 @@ header.top{display:block}
 .bdt{font-size:12px;color:var(--muted);white-space:nowrap;padding-top:3px}
 .bres mark{background:#ffe066;color:inherit;border-radius:3px;padding:0 1px}
 @media (max-width:560px){.brow{grid-template-columns:1fr auto}.btipo{grid-column:1/-1;padding:0}}
+
+/* resolver pendência (02/12) */
+.rsvops{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin:6px 0}
+.rsvop{display:flex;flex-direction:column;gap:2px;text-align:left;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:10px 12px;cursor:pointer;color:inherit}
+.rsvop:hover{border-color:var(--run);background:color-mix(in srgb,var(--run) 6%,var(--surface))}
+.rsvop span{font-size:12px;color:var(--muted)}
+.btn.ok{background:var(--run);color:#fff;border-color:var(--run)}
 </style>
 </head>
 <body>
@@ -1234,6 +1241,7 @@ function ganttRow(x,X,weeks,pxw,lo){
 
 /* ---------- pendências ---------- */
 const PSITS=['Em avaliação','Aberta','Aguardando informação','Programada','Respondida','Virou frente','Virou ocorrência','Virou agenda','Descartada','Fechada'];
+const PRESOL=['Fechada','Descartada'];
 const PFECH=['Fechada','Virou frente','Virou demanda','Virou ocorrência','Virou agenda','Descartada'];
 const PSIT={'Em avaliação':['var(--accent)','color-mix(in srgb,var(--accent) 12%,var(--surface))'],'Virou ocorrência':['var(--run)','var(--runbg)'],'Virou agenda':['var(--plan)','color-mix(in srgb,var(--plan) 14%,var(--surface))'],Descartada:['var(--muted)','var(--donebg)'],Aberta:['var(--risk)','color-mix(in srgb,var(--risk) 14%,var(--surface))'],'Aguardando informação':['var(--pend)','var(--pendbg)'],Programada:['var(--plan)','color-mix(in srgb,var(--plan) 14%,var(--surface))'],Respondida:['var(--pause)','var(--pausebg)'],'Virou frente':['var(--run)','var(--runbg)'],'Virou demanda':['var(--run)','var(--runbg)'],Fechada:['var(--done)','var(--donebg)']};
 let fAg='';
@@ -1246,8 +1254,8 @@ function renderPend(){
   let list=pen.filter(p=>hit(terms,[p.pedido,p.local,p.quem,p.id,p.porque,p.aguardando,p.deQuem,p.situacao].concat(p.hist.map(h=>h.texto+' '+h.quem))));
   if(fAg) list=list.filter(p=>p.aguardando===fAg);
   list=list.filter(p=>p.situacao!=='Virou frente'); // virou frente: fica só no histórico da frente
-  if(state.sit==='concluida') list=list.filter(p=>PFECH.includes(p.situacao));
-  else if(state.sit) list=list.filter(p=>!PFECH.includes(p.situacao));
+  if(state.sit==='concluida') list=list.filter(p=>PRESOL.includes(p.situacao));
+  else list=list.filter(p=>!PFECH.includes(p.situacao));
   const rank={Aberta:0,'Aguardando informação':1,Programada:2,Respondida:3,'Virou frente':4,'Virou demanda':4,Fechada:5};
   list.sort((a,b)=>((rank[a.situacao]??0)-(rank[b.situacao]??0))||((d(a.data)||0)-(d(b.data)||0)));
   $('pcount').textContent=penAbertas.length+' abertas';
@@ -1406,14 +1414,15 @@ function showPend(id){
     sel.value=PSITS.includes(p.situacao)?p.situacao:'Aberta';
     const msg=el('span',{class:'msg',role:'status'});
     sel.addEventListener('change',async()=>{msg.className='msg';msg.textContent='Salvando…';try{await db.collection('pendencias').doc(p.id).update({situacao:sel.value});msg.textContent='';}catch(e){msg.className='msg err';msg.textContent='Não foi possível salvar.';writeErr(e);}});
-    act.appendChild(el('button',{class:'btn',type:'button',onclick:()=>{pf.hidden=true;hq.hidden=!hq.hidden; if(!hq.hidden) hq.querySelector('textarea').focus();}},'Adicionar ao histórico'));
+    const rs=PFECH.includes(p.situacao)?null:resolverForm(p,()=>{ if(pf2){ pf.hidden=true;hq.hidden=true;pf2.hidden=false; pf2.scrollIntoView({behavior:'smooth',block:'nearest'}); } });
+    act.appendChild(el('button',{class:'btn primary',type:'button',onclick:()=>{pf.hidden=true;if(rs)rs.hidden=true;hq.hidden=!hq.hidden; if(!hq.hidden) hq.querySelector('textarea').focus();}},'✎ Atualizar'));
+    if(rs) act.appendChild(el('button',{class:'btn ok',type:'button',onclick:()=>{pf.hidden=true;hq.hidden=true;rs.hidden=!rs.hidden; if(!rs.hidden) rs.scrollIntoView({behavior:'smooth',block:'nearest'});}},'✅ Resolver'));
     act.appendChild(el('button',{class:'btn',type:'button',onclick:()=>{hq.hidden=true;pf.hidden=!pf.hidden;}},'Editar dados da pendência'));
     const pf2=!p.frente?passarForm(p):null;
-    if(pf2) act.appendChild(el('button',{class:'btn primary',type:'button',onclick:()=>{pf.hidden=true;hq.hidden=true;pf2.hidden=!pf2.hidden; if(!pf2.hidden) pf2.scrollIntoView({behavior:'smooth',block:'nearest'});}},'Passar para frente de serviço'));
     act.appendChild(el('label',{style:'display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)'},'Situação',sel));
     act.appendChild(delBtn(()=>db.collection('pendencias').doc(p.id).delete().then(()=>dlg.close())));
     act.appendChild(msg);
-    dextra.appendChild(act); dextra.appendChild(hq); dextra.appendChild(pf); if(pf2) dextra.appendChild(pf2);
+    dextra.appendChild(act); dextra.appendChild(hq); if(rs) dextra.appendChild(rs); dextra.appendChild(pf); if(pf2) dextra.appendChild(pf2);
   }
   openDlg();
 }
@@ -1424,10 +1433,12 @@ function histForm(p,old){
   const interna=el('input',{type:'checkbox'}); interna.checked=!!(old&&old.interna);
   const porque=el('input',{placeholder:'Deixe em branco para não mudar',value:''});
   const ag=el('input',{list:'aguardandoList',placeholder:'Deixe em branco para não mudar'});
+  const PABR=['Aberta','Aguardando informação','Programada','Respondida','Em avaliação'];
+  const sitS=el('select',{},PABR.map(o=>el('option',{},o))); sitS.value=PABR.includes(p.situacao)?p.situacao:'Aberta';
   const msg=el('span',{class:'msg',role:'status'});
-  const btn=el('button',{class:'btn primary',type:'button'},old?'Salvar alteração':'Salvar no histórico');
+  const btn=el('button',{class:'btn primary',type:'button'},old?'Salvar alteração':'Salvar atualização');
   const f=el('div',{class:'quick',hidden:''},el('label',{},'Data',data),el('label',{},'Quem falou',quem),el('label',{class:'full'},'O que foi dito ou observado',texto),
-    old?null:el('label',{class:'full'},'Atualizar "Está pendente porque…"',porque), old?null:el('label',{},'Atualizar "Aguardando quem"',ag),
+    old?null:el('label',{class:'full'},'Atualizar "Está pendente porque…"',porque), old?null:el('label',{},'Atualizar "Aguardando quem"',ag), old?null:el('label',{},'Situação',sitS),
     el('label',{class:'chk'},interna,'Nota interna (não aparece no site aberto)'),
     el('div',{class:'full',style:'display:flex;gap:10px;align-items:center'},btn,msg));
   btn.addEventListener('click',async()=>{
@@ -1436,7 +1447,7 @@ function histForm(p,old){
     try{
       const body={pendencia:p.id,data:data.value||iso(TODAY),quem:quem.value.trim(),texto:texto.value.trim(),interna:interna.checked,criadoEm:old?(old.criadoEm||Date.now()):Date.now()};
       await db.collection('pendhist').doc(old?old._id:newHid(p.id)).set(body);
-      const upd={}; if(!old&&porque.value.trim()) upd.porque=porque.value.trim(); if(!old&&ag.value.trim()) upd.aguardando=ag.value.trim();
+      const upd={}; if(!old&&porque.value.trim()) upd.porque=porque.value.trim(); if(!old&&ag.value.trim()) upd.aguardando=ag.value.trim(); if(!old&&sitS.value!==p.situacao) upd.situacao=sitS.value;
       if(Object.keys(upd).length) await db.collection('pendencias').doc(p.id).update(upd);
       showPend(p.id);
     }catch(e){ writeErr(e); btn.disabled=false; msg.className='msg err'; msg.textContent='Não foi possível salvar.'; }
@@ -3486,6 +3497,16 @@ function posLinha(){
   faixa=el('div',{id:'abertoFaixa',class:'abfaixa'},el('span',{class:'abdot'}),el('b',{},'Mostrando: '),el('span',{},txt),
     el('button',{type:'button',class:'btn abx',onclick:()=>{state.sit=null;render();}},'✕ Fechar e ver todas'));
   sec.insertBefore(faixa,sec.firstChild);
+  if(state.sit==='concluida'){
+    const lr=pen.filter(p=>PRESOL.includes(p.situacao)).sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+    if(lr.length){ pc=el('div',{id:'pendCards',class:'pcards'},el('h3',{class:'pch'},'Pendências resolvidas ',el('small',{},'fechadas ou descartadas, sem virar frente nem agenda')),
+      el('div',{class:'pcgrid'},lr.map(p=>{ const ult=(p.hist||[]).slice(-1)[0];
+        return el('button',{type:'button',class:'pdcard',onclick:()=>showPend(p.id)},
+          el('div',{class:'pcn'},el('b',{style:'font-size:16px'},p.situacao==='Descartada'?'✕':'✓'),el('span',{},p.situacao)),
+          el('div',{class:'pct'},el('b',{},p.pedido||p.id),el('span',{},[p.local,p.quem?'pedido por '+p.quem:'',p.data?'em '+fmt(d(p.data)):''].filter(Boolean).join(' · ')),
+            el('span',{class:'pcag'},p.id+(p.porque?' · '+p.porque:ult?' · '+ult.texto:'')))); })));
+      sec.appendChild(pc); }
+  }
   if(state.sit==='pendente'){
     const lst=penAbertas.slice().sort((a,b)=>(d(a.data)||0)-(d(b.data)||0));
     pc=el('div',{id:'pendCards',class:'pcards'},el('h3',{class:'pch'},'Pendências abertas ',el('small',{},'ainda sem data para virar barra na linha do tempo · mais antigas primeiro')),
@@ -3549,6 +3570,43 @@ function renderBusca(){
   if(lst.length>MAX) box.appendChild(el('p',{class:'empty'},'Mostrando '+MAX+' de '+lst.length+'. Digite mais uma palavra para refinar.'));
 }
 (function(){ const i=$('bq'); if(i) i.addEventListener('input',()=>{ clearTimeout(bTimer); bTimer=setTimeout(renderBusca,180); }); })();
+
+/* ---------- resolver pendência: leva para a aba certa ---------- */
+function resolverForm(p,abrirFrente){
+  const area=el('div',{class:'quick rsv',hidden:''}); const msg=el('span',{class:'msg',role:'status'});
+  const hist=t=>db.collection('pendhist').doc(newHid(p.id)).set({pendencia:p.id,data:iso(TODAY),quem:aQuem(),texto:t,interna:false,criadoEm:Date.now()});
+  const fecha=upd=>db.collection('pendencias').doc(p.id).update({...upd,resolvidoEm:iso(TODAY)});
+  const corpo=el('div',{class:'full rsvc'});
+  const op=(k,t,sub)=>el('button',{type:'button',class:'rsvop',onclick:()=>abre(k)},el('b',{},t),el('span',{},sub));
+  const opts=el('div',{class:'full rsvops'},
+    !p.frente?op('frente','🏗️ Virou frente nova','abre o cadastro da frente com os dados da pendência'):null,
+    op('ocorr','📌 Resolvida numa frente que já existe','vira ocorrência na frente; o histórico aparece lá'),
+    op('agenda','📅 Foi para a agenda','vai para a aba Agenda com data e hora'),
+    op('fechada','✓ Fechada (resolvida sem serviço)','escreva como foi resolvida'),
+    op('desc','✕ Descartada','escreva o motivo'));
+  const run=async(fn,ok)=>{ msg.className='msg'; msg.textContent='Salvando…'; try{ await fn(); msg.className='msg ok'; msg.textContent=ok; setTimeout(()=>{ if(dlg.open) showPend(p.id); },900); }catch(e){ writeErr(e); msg.className='msg err'; msg.textContent=e&&e.message==='falta'?'Preencha o campo.':'Não foi possível salvar.'; } };
+  function abre(k){ corpo.textContent=''; msg.textContent='';
+    if(k==='frente'){ area.hidden=true; abrirFrente&&abrirFrente(); return; }
+    let campos=[], fn;
+    if(k==='ocorr'){ const fs=el('select',{},dem.filter(x=>x.sit!=='concluida').sort((a,b)=>a.local.localeCompare(b.local)).map(x=>el('option',{value:x.id},x.local+' · '+corta(x.descricao,40))));
+      const tx=el('input',{type:'text',value:p.pedido+(p.local?' – '+p.local:'')});
+      campos=[el('label',{},'Frente',fs),el('label',{class:'full'},'O que registrar na frente',tx)];
+      fn=async()=>{ const f=dem.find(x=>x.id===fs.value); const r=await saveEvent({frente:fs.value,data:iso(TODAY),tipo:'Nota',motivo:'',quem:aQuem(),texto:'Veio da pendência '+p.id+': '+tx.value.trim(),previsao:''}); if(!r) throw new Error('save');
+        await copiarMidia(p.id,fs.value,r); await fecha({situacao:'Virou ocorrência',frente:fs.value,aguardando:''}); await hist('Resolvida na frente '+fs.value+(f?' ('+f.local+')':'')+'.'); };
+    } else if(k==='agenda'){ const tp=el('select',{},AGTIPOS.map(t=>el('option',{},t))); tp.value='Aviso'; const dt=el('input',{type:'date',value:iso(TODAY)}); const hr=el('input',{type:'time'}); const tt=el('input',{type:'text',value:p.pedido});
+      campos=[el('label',{},'Tipo',tp),el('label',{},'Data',dt),el('label',{},'Hora',hr),el('label',{class:'full'},'Título',tt)];
+      fn=async()=>{ await db.collection('agenda').doc('A'+Date.now().toString(36)).set({tipo:tp.value,data:dt.value||'',hora:hr.value||'',titulo:tt.value.trim()||p.pedido,texto:p.porque||'',local:p.local||'',pendencia:p.id,frente:p.frente||'',quem:aQuem(),publico:true,criadoEm:Date.now()});
+        await fecha({situacao:'Virou agenda',aguardando:''}); await hist('Foi para a agenda'+(dt.value?' em '+fmt(d(dt.value))+(hr.value?' às '+hr.value:''):'')+'.'); };
+    } else { const tx=el('input',{type:'text',placeholder:k==='fechada'?'Como foi resolvida? (ex.: Move respondeu e não precisa de serviço)':'Motivo (ex.: fora do contrato, repetida)'});
+      campos=[el('label',{class:'full'},k==='fechada'?'Como foi resolvida':'Motivo do descarte',tx)];
+      fn=async()=>{ if(!tx.value.trim()) throw new Error('falta'); await fecha({situacao:k==='fechada'?'Fechada':'Descartada',aguardando:'',porque:tx.value.trim()}); await hist((k==='fechada'?'Fechada: ':'Descartada: ')+tx.value.trim()); };
+    }
+    const b=el('button',{type:'button',class:'btn primary'},'Confirmar'); b.addEventListener('click',()=>{ b.disabled=true; run(fn,k==='ocorr'?'Registrada na frente.':k==='agenda'?'Incluída na agenda.':'Pendência '+(k==='fechada'?'fechada':'descartada')+'.').then(()=>{ b.disabled=false; }); });
+    corpo.append(el('div',{class:'tgrid'},campos),el('div',{class:'crow'},b,el('button',{type:'button',class:'btn',onclick:()=>{corpo.textContent='';}},'Voltar'),msg));
+  }
+  area.append(el('b',{class:'full'},'Como a pendência foi resolvida?'),opts,corpo);
+  return area;
+}
 </script>
 </body>
 </html>
