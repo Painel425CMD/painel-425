@@ -1503,16 +1503,19 @@ function renderProg(){
 }
 function proxUtilDe(D){ let t=new Date(d(D).getTime()+DAY); while(t.getDay()===0) t=new Date(t.getTime()+DAY); return iso(t); }
 function reprogramar(x){
-  const modo=x.sit==='andamento'?'previsao':'inicio'; const atual=modo==='inicio'?x.inicio:x.previsao; const hj=iso(TODAY);
+  const modo=(x.sit==='andamento'||x.sit==='parada')?'previsao':'inicio'; const atual=modo==='inicio'?x.inicio:x.previsao; const hj=iso(TODAY);
   const nd=el('input',{type:'date',value:proxUtilDe(atual&&atual>=hj?atual:hj),min:hj});
   const mt=el('select',{},el('option',{value:''},'Motivo…'),MOTIVOS.map(m=>el('option',{},m))); const ob=el('input',{type:'text',placeholder:'Detalhe (opcional, só interno)',maxlength:'200'});
   const m=el('span',{class:'msg'}); const fecha=()=>ov.remove();
   const ok=el('button',{type:'button',class:'btn primary',onclick:async()=>{ if(!nd.value){ m.className='msg err'; m.textContent='Escolha a nova data.'; return; } if(!mt.value){ m.className='msg err'; m.textContent='Escolha o motivo.'; return; }
     ok.disabled=true; m.className='msg'; m.textContent='Salvando…';
-    try{ const de=atual?fmt(d(atual)):'sem data';
-      if(modo==='inicio'){ await db.collection('frentes').doc(x.id).update({inicio:nd.value,status:'Programada'}); await saveEvent({frente:x.id,data:hj,tipo:'Reprogramada',motivo:mt.value,motivoInt:ob.value.trim(),quem:aQuem(),texto:'Início reprogramado de '+de+' para '+fmt(d(nd.value))+'.',previsao:nd.value}); }
-      else await saveEvent({frente:x.id,data:hj,tipo:'Previsão',motivo:mt.value,motivoInt:ob.value.trim(),quem:aQuem(),texto:'Previsão de término reprogramada de '+de+' para '+fmt(d(nd.value))+'.',previsao:nd.value});
-      fecha(); toast(x.local+': reprogramada para '+fmt(d(nd.value))+'.'); }catch(e){ writeErr(e); ok.disabled=false; m.className='msg err'; m.textContent='Não salvou. Tente de novo.'; } }},'Reprogramar');
+    try{ const de=atual?fmt(d(atual)):'sem data'; if(!db) throw new Error('sem conexão com o banco');
+      const ev=modo==='inicio'?{frente:x.id,data:hj,tipo:'Reprogramada',motivo:mt.value,motivoInt:ob.value.trim(),quem:aQuem(),texto:'Início reprogramado de '+de+' para '+fmt(d(nd.value))+'.',previsao:nd.value}
+        :{frente:x.id,data:hj,tipo:'Previsão',motivo:mt.value,motivoInt:ob.value.trim(),quem:aQuem(),texto:'Previsão de término reprogramada de '+de+' para '+fmt(d(nd.value))+'.',previsao:nd.value};
+      await db.collection('eventos').doc(newId()).set({...ev,criadoEm:Date.now()});
+      const up=modo==='inicio'?{inicio:nd.value,status:'Programada'}:{previsao:nd.value};
+      try{ await db.collection('frentes').doc(x.id).update(up); }catch(e2){ console.warn('reprogramar: frente',x.id,e2); }
+      fecha(); toast(x.local+': reprogramada para '+fmt(d(nd.value))+'.'); }catch(e){ writeErr(e); ok.disabled=false; m.className='msg err'; m.textContent='Não salvou: '+((e&&(e.message||e.code))||'erro desconhecido')+'. Tente de novo.'; } }},'Reprogramar');
   const ov=el('div',{class:'ovl',onclick:e=>{ if(e.target===ov) fecha(); }},el('div',{class:'ovbox card',role:'dialog','aria-label':'Reprogramar'},
     el('h2',{},'Reprogramar ',el('small',{},x.local)),
     el('div',{class:'cin'},el('p',{class:'msg'},(modo==='inicio'?'Início previsto: ':'Previsão de término: ')+(atual?fmt(d(atual)):'sem data')),
