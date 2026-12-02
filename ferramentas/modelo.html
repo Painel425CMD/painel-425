@@ -734,6 +734,14 @@ header.top{display:block}
 .fot.sel{outline:3px solid var(--accent,#f59e0b);outline-offset:2px;border-radius:8px}
 .fotselbar{position:sticky;bottom:0;z-index:20;display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px;padding:12px 16px;background:#fff;border:1px solid var(--line,#e5e7eb);border-radius:12px;box-shadow:0 -4px 16px rgba(0,0,0,.12)}
 .fotselbar[hidden]{display:none}
+.revbox{border:2px solid var(--pend)}
+.revbox>h3{margin:14px 16px 4px}.revbox>.cm{margin:0 16px 8px;display:block}
+.revbox .fotgh{padding:6px 16px 0}
+.fot.rev.sai{opacity:.55;outline:3px solid var(--risk)}
+.revbt{display:flex;gap:6px;margin-top:6px}.revbt .btn{flex:1;padding:4px 6px}
+.btn.danger{background:var(--risk);color:#fff;border-color:var(--risk)}
+.revaviso{padding:10px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.revsai summary{padding:12px 16px;cursor:pointer;font-weight:600}
 </style>
 </head>
 <body>
@@ -1699,7 +1707,7 @@ function renderFotos(){
   const can=!window.__PUBLIC__&&canWrite!==false&&db&&AS;
   const todas=fotosAba(); const dias=[...new Set(todas.map(m=>m.data))].sort().reverse();
   if(!fotDia||(!dias.includes(fotDia)&&!can)) fotDia=dias[0]||iso(TODAY);
-  const D=fotDia, doDia=todas.filter(m=>m.data===D).sort((a,b)=>a.criadoEm-b.criadoEm);
+  const D=fotDia, doDiaT=todas.filter(m=>m.data===D).sort((a,b)=>a.criadoEm-b.criadoEm); const pendDia=window.__PUBLIC__?[]:doDiaT.filter(m=>m.revisao==='pendente'); const doDia=doDiaT.filter(m=>m.revisao!=='pendente');
   const grupos=[]; doDia.forEach(m=>{ const k=dem.some(y=>y.id===m.alvo)||pen.some(y=>y.id===m.alvo)?m.alvo:'geral'; let g=grupos.find(x=>x.k===k); if(!g){ g={k,nome:k==='geral'?'Geral do dia':nomeDoAlvo(m.alvo),fs:[]}; grupos.push(g); } g.fs.push(m); });
   grupos.sort((a,b)=>(a.k==='geral')-(b.k==='geral')||a.nome.localeCompare(b.nome));
   const dsel=el('select',{'aria-label':'Dia',onchange:e=>{ fotDia=e.target.value; renderFotos(); }},(dias.includes(D)?dias:[D,...dias]).map(k=>{ const n=todas.filter(m=>m.data===k).length; return el('option',{value:k},fmt(d(k))+'/'+k.slice(0,4)+' · '+DSEM[d(k).getDay()]+' · '+n+(n===1?' foto':' fotos')); })); dsel.value=D;
@@ -1733,7 +1741,10 @@ function renderFotos(){
       el('div',{class:'fotform'},el('label',{},'Frente',fs),el('label',{},'Nome das fotos',nm),el('label',{class:'pubchk'},pb,' mostrar no site')),exm,drop,pl,el('div',{class:'crow'},bs,el('span',{class:'msg fotmsg'}),msg)));
     desenha();
   } else if(colarDestino&&colarDestino.box===box) colarDestino=null;
-  if(!doDia.length){ box.appendChild(el('section',{class:'card'},el('p',{class:'empty'},dias.length?'Nenhuma foto neste dia.':'Nenhuma foto ainda.'))); return; }
+  if(pendDia.length) box.appendChild(revisaoFotos(pendDia,D));
+  if(!window.__PUBLIC__){ const pendOutros=[...new Set(MD.filter(m=>m.revisao==='pendente'&&!m.removido&&m.data!==D).map(m=>m.data))].sort(); if(pendOutros.length) box.insertBefore(el('section',{class:'card revaviso'},el('b',{},'Fotos para revisar em outros dias: '),...pendOutros.map(k=>el('button',{type:'button',class:'btn',onclick:()=>{fotDia=k;renderFotos();}},fmt(d(k))+' ('+MD.filter(m=>m.revisao==='pendente'&&!m.removido&&m.data===k).length+')'))),hd.nextSibling); }
+  if(!window.__PUBLIC__){ const sairam=MD.filter(m=>m.data===D&&m.removido&&m.saiuRev); if(sairam.length) box.appendChild(el('details',{class:'card revsai'},el('summary',{},'Fotos que saíram na revisão ('+sairam.length+')'),el('div',{class:'fotgrid'},sairam.map(m=>el('figure',{class:'fot'},el('img',{src:mediaSrc(m),loading:'lazy',alt:''}),el('figcaption',{},el('span',{class:'fotn'},nomeFoto(m)),m.sugere?el('span',{class:'robs'},'Motivo: '+m.sugere):null,canWrite!==false&&db?el('button',{type:'button',class:'btn',onclick:async e=>{ e.currentTarget.disabled=true; try{ await db.collection('midia').doc(m._id).update({removido:false,saiuRev:false,incluir:true,publico:true}); }catch(err){ writeErr(err); } }},'Voltar (fica)'):null)))))); }
+  if(!doDia.length){ box.appendChild(el('section',{class:'card'},el('p',{class:'empty'},pendDia.length?'As fotos deste dia estão aguardando a sua revisão acima.':dias.length?'Nenhuma foto neste dia.':'Nenhuma foto ainda.'))); return; }
   const SELOK=!window.__PUBLIC__;
   if(fotSel.D!==D){ fotSel.D=D; fotSel.ids.clear(); }
   const selBar=el('div',{class:'fotselbar',hidden:''}); const selChks=[];
@@ -1752,6 +1763,34 @@ function renderFotos(){
       if(SELOK) selChks[selChks.length-1][2]=fig; return fig; })));
     box.appendChild(sec); });
   if(SELOK){ box.appendChild(selBar); atualizaSel(); }
+}
+// revisão das fotos que chegaram da pasta do RDO: as suspeitas vêm pré-marcadas para sair
+const revEscolha={};
+function revisaoFotos(lista,D){
+  const can=canWrite!==false&&db;
+  lista.forEach(m=>{ if(!(m._id in revEscolha)) revEscolha[m._id]=m.sugere?'sai':'fica'; });
+  const sec=el('section',{class:'card revbox'});
+  const nS=()=>lista.filter(m=>revEscolha[m._id]==='sai').length;
+  const cab=el('h3',{}); const atual=()=>{ cab.textContent='Para revisar · '+lista.length+(lista.length===1?' foto':' fotos')+' da pasta do RDO · '+(lista.length-nS())+' ficam, '+nS()+' saem'; };
+  sec.appendChild(cab); sec.appendChild(el('p',{class:'cm'},'Fotos com ⚠ vieram pré-marcadas para sair (motivo embaixo). Toque em Fica ou Sai para mudar e depois em Confirmar. As que ficam vão para o relatório e para o site; as que saem ficam guardadas em "Fotos que saíram".'));
+  const grupos=[]; lista.forEach(m=>{ const k=m.alvo; let g=grupos.find(x=>x.k===k); if(!g){ g={k,nome:/^REL-/.test(k)?'Geral do dia':nomeDoAlvo(k),fs:[]}; grupos.push(g);} g.fs.push(m); });
+  const redes=[];
+  grupos.forEach(g=>{
+    const gh=el('div',{class:'fotgh'},el('h4',{},g.nome+' · '+g.fs.length),can?el('span',{class:'fotga'},el('button',{type:'button',class:'btn',onclick:()=>{ g.fs.forEach(m=>revEscolha[m._id]='fica'); redes.forEach(f=>f()); }},'Todas ficam'),el('button',{type:'button',class:'btn',onclick:()=>{ g.fs.forEach(m=>revEscolha[m._id]='sai'); redes.forEach(f=>f()); }},'Todas saem')):null);
+    sec.appendChild(gh);
+    sec.appendChild(el('div',{class:'fotgrid'},g.fs.map(m=>{
+      const bF=el('button',{type:'button',class:'btn'},'✅ Fica'), bS=el('button',{type:'button',class:'btn'},'❌ Sai');
+      const fig=el('figure',{class:'fot rev'},el('button',{type:'button',class:'fotth','aria-label':'Ampliar',onclick:()=>lightbox(m)},el('img',{src:mediaSrc(m),loading:'lazy',alt:m.legenda||'Foto'})),
+        el('figcaption',{},el('span',{class:'fotn'},nomeFoto(m)),m.sugere?el('span',{class:'robs'},'⚠ Sugiro tirar: '+m.sugere):null,can?el('span',{class:'revbt'},bF,bS):null));
+      const pinta=()=>{ const s=revEscolha[m._id]; fig.classList.toggle('sai',s==='sai'); bF.classList.toggle('primary',s==='fica'); bS.classList.toggle('danger',s==='sai'); atual(); };
+      bF.onclick=()=>{ revEscolha[m._id]='fica'; pinta(); }; bS.onclick=()=>{ revEscolha[m._id]='sai'; pinta(); };
+      redes.push(pinta); return fig; })));
+  });
+  const msg=el('span',{class:'msg',role:'status'});
+  if(can) sec.appendChild(el('div',{class:'crow'},el('button',{type:'button',class:'btn primary',onclick:async e=>{ const b=e.currentTarget; b.disabled=true; msg.className='msg'; msg.textContent='Salvando…'; let ok=0;
+    for(const m of lista){ const sai=revEscolha[m._id]==='sai'; try{ await db.collection('midia').doc(m._id).update(sai?{revisao:'ok',incluir:false,publico:false,removido:true,saiuRev:true}:{revisao:'ok',incluir:true,publico:true}); ok++; delete revEscolha[m._id]; }catch(err){ writeErr(err); } }
+    msg.className='msg ok'; msg.textContent='Revisão salva: '+ok+' fotos.'; b.disabled=false; }},'Confirmar revisão deste dia'),msg));
+  redes.forEach(f=>f()); return sec;
 }
 // seleção de várias fotos para copiar, compartilhar ou baixar
 const fotSel={D:'',ids:new Set(),fila:0};
@@ -3364,7 +3403,7 @@ render();
     render();
   },()=>{});
   db.collection('midia').onSnapshot(s=>{
-    MD=s.docs.map(x=>{const v=x.data()||{};return {_id:x.id,alvo:str(v.alvo),evento:str(v.evento),asset:str(v.asset),tipo:v.tipo==='video'?'video':'foto',nome:str(v.nome),legenda:str(v.legenda),data:isoOk(v.data)||'',criadoEm:typeof v.criadoEm==='number'?v.criadoEm:0,publico:v.publico===true,incluir:v.incluir!==false,obsInt:window.__PUBLIC__?'':str(v.obsInt),removido:v.removido===true,origem:str(v.origem),src:window.__PUBLIC__&&/^fotos\/[A-Za-z0-9_.-]+$/.test(str(v.src))?str(v.src):''};}).filter(m=>m.alvo&&/^[A-Za-z0-9_-]{8,64}$/.test(m.asset)&&(!window.__PUBLIC__||(m.publico&&m.src)));
+    MD=s.docs.map(x=>{const v=x.data()||{};return {_id:x.id,alvo:str(v.alvo),evento:str(v.evento),asset:str(v.asset),tipo:v.tipo==='video'?'video':'foto',nome:str(v.nome),legenda:str(v.legenda),data:isoOk(v.data)||'',criadoEm:typeof v.criadoEm==='number'?v.criadoEm:0,publico:v.publico===true,incluir:v.incluir!==false,obsInt:window.__PUBLIC__?'':str(v.obsInt),removido:v.removido===true,saiuRev:v.saiuRev===true,origem:str(v.origem),revisao:str(v.revisao),sugere:str(v.sugere),src:window.__PUBLIC__&&/^fotos\/[A-Za-z0-9_.-]+$/.test(str(v.src))?str(v.src):''};}).filter(m=>m.alvo&&/^[A-Za-z0-9_-]{8,64}$/.test(m.asset)&&(!window.__PUBLIC__||(m.publico&&m.src)));
     render();
   },()=>{});
   if(!window.__PUBLIC__) db.collection('pedidos').onSnapshot(s=>{ PED=s.docs.map(x=>({_id:x.id,...(x.data()||{})})); renderRelAprov(); },()=>{});
