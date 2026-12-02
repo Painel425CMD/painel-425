@@ -2425,7 +2425,8 @@ function semDatas(c){ return String(c||'')
   .replace(/\s{2,}/g,' ').replace(/\s+([,.;:])/g,'$1').trim(); }
 // drenagem (passeio e sarjeta) da Pais e Filhos vira um item só (regra da Maria, 30/11)
 function juntaPaisFilhos(lista,tipo,D){
-  const eh=x=>/pais e filhos/i.test(x.equipe||'')&&x.sit!=='parada'&&/passeio|sarjeta|drenagem|meio[- ]fio/i.test([x.local,x.descricao,x.execucao,x._titulo,x._corpo].join(' '));
+  const eh=x=>/pais e filhos/i.test(x.equipe||'')&&x.sit!=='parada'&&/passeio|sarjeta|drenagem|meio[- ]fio/i.test([x.local,x.descricao,x.execucao,x._titulo,x._corpo].join(' '))
+    &&!/escava|talude/i.test([x.descricao,x.execucao].join(' '))&&!/\bUBS\b|PSF/i.test(x.local||''); // só passeio e sarjeta; escavação e UBS ficam em itens próprios (Maria, 02/12)
   const pf=lista.filter(eh); if(pf.length<2) return lista;
   const rua=x=>String(x.local||'').split(/\s+[–-]\s+/)[0].replace(/\s*\(.*?\)\s*/g,' ').trim();
   const corpo=pf.map(x=>{ let t;
@@ -2444,31 +2445,36 @@ function gerarMsg(tipo,dia,sel){
   let itens;
   if(tipo==='exec'){
     itens=dem.filter(x=>x.eventos.some(e=>e.data===D&&e.tipo!=='Pedido')||x.sit==='andamento'||x.sit==='parada'||(x.otb&&OT.some(o=>o.data===D)))
-      .filter(x=>!(x.inicio&&x.inicio>D));
+      .filter(x=>!(x.inicio&&x.inicio>D))
+      .filter(x=>!pausadaNoDia(x,D)||interrompidaNoDia(x,D)); // parada só entra no dia em que foi interrompida (regra da Maria, 02/12)
     itens.sort((a,b)=>ordemFr(a)-ordemFr(b));
   } else itens=sel||progPadrao(D);
-  const extra=x=>tipo==='exec'&&((x.extra&&x.entrada===D)||x.inicio===D&&!x.otb&&(FR.find(f=>f.id===x.id)||{}).status!=='Programada'&&x.entrada&&x.entrada>=iso(new Date(dd.getTime()-2*DAY)));
+  const extra=x=>tipo==='exec'&&!!x.extra&&x.entrada===D; // só o que foi lançado como extra (Maria, 02/12)
   const grupos=[['🏗️ *EQUIPE PRÓPRIA SINARCO - 425*',itens.filter(x=>!TERC.test(x.equipe)&&!extra(x))],['🤝 *– EQUIPES TERCEIRIZADAS*',juntaPaisFilhos(itens.filter(x=>TERC.test(x.equipe)&&!extra(x)),tipo,D)]];
   if(tipo==='exec') grupos.push(['🟩 *INCLUSÃO DE SERVIÇOS EXTRAS*',itens.filter(extra)]);
   const linhas=[tipo==='exec'?'*✅ SERVIÇOS EXECUTADOS – '+dstr+'*':'*📝 PROGRAMAÇÃO DE SERVIÇOS – '+dstr+'*'];
   let n=0; const fotos=[]; const faltas=[];
   for(const [titulo,lista] of grupos){ if(!lista.length) continue; linhas.push('',titulo,'');
-    for(const x of lista){ n++;
+    for(let x of lista){ n++;
       const evD=x.eventos.filter(e=>e.data===D);
-      const st=tipo==='exec'?(evD.some(e=>e.tipo==='Concluída'&&!e.de)?'concluida':x.extra&&x.desfecho==='paliativo'?'paliativo':evD.some(e=>e.tipo==='Parada')||x.sit==='parada'?'parada':'andamento'):(x.sit==='parada'?'parada':null);
+      const ovP=tipo==='exec'?progOv(D,x.id):null; if(ovP&&ovP.titulo&&!x._titulo) x={...x,_titulo:ovP.titulo};
+      const st=tipo==='exec'?(evD.some(e=>e.tipo==='Concluída'&&!e.de)?'concluida':x.extra&&x.desfecho==='paliativo'?'paliativo':evD.some(e=>e.tipo==='Parada'||PAROU_HOJE(e))||x.sit==='parada'?'parada':'andamento'):(x.sit==='parada'?'parada':null);
       const iv=st==='parada'?intervNaPausa(x):null;
       linhas.push('*'+n+'. '+(x._titulo||tituloFr(x))+'*'+(iv?' *🔧 Intervenção*':'')+(st?' '+ESTADO[st]:(tipo==='prog'&&x.sit==='pendente'&&!x._avulso?' *🆕 Início*':'')));
       let corpo=[];
       if(x._corpo!==undefined){ if(x._corpo) corpo=corpo.concat(String(x._corpo).split('\n').map(c=>c.trim()).filter(Boolean)); }
+      else if(temPartes(x)&&tipo==='exec'&&ovP&&ovP.texto&&!evD.some(e=>e.tipo==='Execução'&&e.texto&&!/^executado conforme a programa/i.test(e.texto))){ corpo=[ovP.texto]; }
       else if(temPartes(x)){ corpo=linhasPartes(x,tipo,D,evD); }
       else if(x.otb){ corpo=otbLinhas(x,tipo,D,evD); }
-      else if(tipo==='exec'){ const ex=evD.filter(e=>e.tipo==='Execução'&&e.texto).map(e=>resumo(e.texto)); const cc=evD.filter(e=>(e.tipo==='Concluída'||e.tipo==='Início'||e.tipo==='Nota')&&e.texto).map(e=>resumo(e.texto));
+      else if(tipo==='exec'){ const ex=evD.filter(e=>e.tipo==='Execução'&&e.texto&&!/^executado conforme a programa/i.test(e.texto)).map(e=>resumo(limpaExec(e.texto,x))).filter(Boolean);
+        if(!ex.length&&ovP&&ovP.texto&&st!=='parada') ex.push(ovP.texto);
+        { const sf=servFeitos(x,D); if(sf.length){ ex.length=0; ex.push(ovP&&ovP.texto?ovP.texto:'Continuidade: '+resumo(x.descricao.split(' (')[0])); sf.forEach(l=>ex.push(l)); } } const cc=evD.filter(e=>(e.tipo==='Concluída'||e.tipo==='Início'||e.tipo==='Nota')&&e.texto&&!PAROU_HOJE(e)).map(e=>resumo(limpaExec(e.texto,x))).filter(Boolean);
         if(ex.length) corpo=corpo.concat(ex); else if(st==='parada'){ const p=x.paradaAgora||evD.find(e=>e.tipo==='Parada'); corpo.push('Operação pausada'+(p&&p.motivo?': '+p.motivo.toLowerCase():'')); } else { corpo.push(cc[0]||((st==='concluida'?'':'Continuidade: ')+resumo(x.descricao.split(' (')[0]))); if(!cc.length&&!x.execucao) faltas.push(n+'. '+x.local); } }
       else corpo.push(x.sit==='pendente'?resumo(x.execucao||x.descricao):('Continuidade: '+resumo(x.descricao.split(' (')[0])));
       
-      corpo=corpo.map(semDatas).filter(c=>c&&!/^demandas recebidas\.?$/i.test(c));
+      corpo=corpo.map(semDatas).map(c=>str(c).replace(/\s*\((?:[^)]*\b(?:RDO|fotos?|cobran[çc]a|print)\b[^)]*)\)/gi,'').trim()).filter(c=>c&&!/^demandas recebidas\.?$/i.test(c));
       corpo.forEach(c=>linhas.push('*'+c.replace(/\*/g,'').trim()+'*'));
-      let resp=(x._corpo===undefined?equipesDe(x):x.equipe)||'';
+      let resp=(ovP&&ovP.resp&&!/^a definir$/i.test(ovP.resp)?ovP.resp:(x._corpo===undefined?(st==='concluida'&&x.equipe&&FR.some(f=>f.id===x.id&&f.status==='Concluída')?x.equipe:equipesDe(x)):x.equipe))||'';
       if((!resp||/^a definir$/i.test(resp))&&/grelha|desobstru|desentup/i.test([x.local,x.descricao,x.execucao,x._titulo].join(' '))) resp='Jair';
       linhas.push('*Responsável: '+(resp||'a definir')+'*','');
     } }
@@ -3165,6 +3171,7 @@ function calcAtencao(){
     if(x.sit==='andamento'&&x.previsao&&x.previsao<hj) add('alta','Previsão vencida',x.local,'Previsão de término era '+fmt(d(x.previsao))+' · reprograme ou conclua',[['Reprogramar',()=>reprogramar(x)],['Atualizar',()=>showDet(x.id)]]);
     if(x.sit==='andamento'&&!x.otb){ const ult=ultimoSinal(x,hj); const n=ult?diasDesde(ult):0; if(n>=3) add('media','Sem registro recente',x.local,'Em andamento, sem registro há '+n+' dias'+(x.equipe?' · '+x.equipe:''),[['Segue em andamento',async ev=>{ ev.target.disabled=true; const r=await saveEvent({frente:x.id,data:hj,tipo:'Nota',motivo:'',quem:aQuem(),texto:'Segue em andamento (confirmado na aba Atenção).',previsao:''}); if(!r) ev.target.disabled=false; }],['Registrar',()=>showDet(x.id)]]); }
     if(x.sit==='pendente'&&x.inicio&&x.inicio<hj) add('media','Início atrasado',x.local,'Início previsto para '+fmt(d(x.inicio))+' · marque o início ou reprograme',[['Reprogramar',()=>reprogramar(x)],['Iniciar',()=>{ detStart=x.id; showDet(x.id); }],['Ver',()=>showDet(x.id)]]);
+    if(x.sit==='pendente'&&x.inicio&&x.inicio>hj){ const n=Math.round((d(x.inicio)-TODAY)/DAY); if(n<=2) add('info','Lembrete: começam em breve',x.local,'Começa '+(n===1?'amanhã':n===2?'depois de amanhã':fmt(d(x.inicio)))+' ('+DSEM[d(x.inicio).getDay()]+', '+fmt(d(x.inicio))+') · '+(x.equipe&&!/^a definir$/i.test(x.equipe)?x.equipe:'equipe a definir')+' · confira equipe, material e se já está na programação',[['Ver',()=>showDet(x.id)],['Reprogramar',()=>reprogramar(x)]]); }
     if(faltaDetalhe(x)) add('info','Falta detalhar o serviço',x.local,x.descricao+(x.equipe?' · '+x.equipe:''),[['Detalhar',()=>editFrente(x)]]);
   });
   // 5. pendências paradas
@@ -3606,6 +3613,30 @@ function resolverForm(p,abrirFrente){
   }
   area.append(el('b',{class:'full'},'Como a pendência foi resolvida?'),opts,corpo);
   return area;
+}
+
+/* ---------- regras dos executados (Maria, 02/12) ---------- */
+function PAROU_HOJE(e){ return e&&e.tipo==='Nota'&&/parou hoje/i.test(e.texto||''); }
+function pausadaNoDia(x,D){ return (x.pausas||[]).some(p=>p.a<=D&&(!p.b||p.b>D)); }
+function interrompidaNoDia(x,D){ // parou nesse dia (estava programada e foi interrompida)
+  const evD=x.eventos.filter(e=>e.data===D);
+  if(evD.some(e=>e.tipo==='Parada'||PAROU_HOJE(e))) return true;
+  if((x.pausas||[]).some(p=>p.a===D)) return true;
+  return false;
+}
+function limpaExec(t,x){ // tira observação de bastidor e quantitativo (só a roçada mantém a área)
+  let s=str(t).replace(/\s*\((?:[^)]*\b(?:RDO|fotos?|cobran[çc]a|print)\b[^)]*)\)/gi,'').trim();
+  const rocada=/ro[çc]ada/i.test([x.descricao,x.local].join(' '));
+  if(!rocada&&/\d+([.,]\d+)?\s*(m²|m2|m³|m3|metros?|m\b|un\b|unid|bases?|pontos?|pv'?s?)|^\d+\s/i.test(s)) return '';
+  return s;
+}
+
+function progOv(D,id){ const P=PROG[D]; if(!P||!Array.isArray(P.itens)) return null; const it=P.itens.find(i=>i&&i.id===id&&i.on!==false); return it&&it.ov?it.ov:null; }
+function servFeitos(x,D){ // serviços da lista feitos no dia: uma linha cada, com ✅ (Maria, 02/12)
+  return (Array.isArray(x.servicos)?x.servicos:[]).filter(v=>v&&v.feito&&v.feitoEm===D).map(v=>{
+    const loc=str(v.local).split(/\s+[–-]\s+/)[0].replace(/,?\s*(em frente ao|próximo ao)\s+/i,', ').trim();
+    const ds=/tampa|PV/i.test(v.descricao)?'Alteamento e substituição de tampa de PV':corta(str(v.descricao).split(/[(–]/)[0],60);
+    return ds+' - '+loc+' ✅ Concluído'; });
 }
 </script>
 </body>
