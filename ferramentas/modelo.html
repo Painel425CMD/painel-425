@@ -964,6 +964,7 @@ function derive(){
       if(e.data>hj){ if(e.tipo==='Início'&&(!inicio||e.data<inicio)) inicio=e.data; if(e.tipo==='Previsão'&&e.previsao) previsao=e.previsao; continue; }
       if(e.tipo==='Início'){ if(!inicio||e.data<inicio) inicio=e.data; }
       if(e.tipo==='Parada'){ if(!aberta){ aberta={a:e.data,motivo:e.motivo,quem:e.quem,texto:e.texto}; } status='Pausada'; }
+      if(e.de&&e.tipo==='Concluída') continue; // conclusão de um serviço unido (parte), não da frente inteira
       if(e.tipo==='Retomada'||e.tipo==='Início'||e.tipo==='Concluída'){
         if(aberta){ aberta.b=e.data; pausas.push(aberta); aberta=null; }
         status = e.tipo==='Concluída'?'Concluída':'Em execução';
@@ -1117,7 +1118,7 @@ function frenteCard(x,P){
     stopTxt?el('span',{class:'cstop'},stopTxt):null,
     intervNaPausa(x)?el('span',{class:'cinterv'},intervNaPausa(x).txt):null,
     x.otb&&pontosAbertos(x).length?el('span',{class:'cpartes'},pontosAbertos(x).map(p=>(p.situacao==='andamento'?'🚧 ':'• ')+corta(p.local,60)+' ('+(p.situacao==='andamento'?'desde '+fmt(d(p.inicio||p.entrada)):'há '+diasAberto(p)+' dias')+')').join('   ')):null,
-    temPartes(x)?el('span',{class:'cpartes'},x.partes.map(p=>(p.intervencao?'🔧 ':'• ')+corta(p.descricao,70)).join('   ')):null,
+    temPartes(x)?el('span',{class:'cpartes'},x.partes.filter(p=>!parteFeitaAntes(p,iso(TODAY))).map(p=>(p.intervencao?'🔧 ':'• ')+corta(p.descricao,70)).join('   ')):null,
     el('span',{class:'cdatas'},datas), bar,
     el('span',{class:'cmais'},abertos.has(x.id)?'Esconder observações ▲':'Ver observações ▼'));
   const det=el('div',{class:'cdet'}); det.hidden=!abertos.has(x.id);
@@ -2309,11 +2310,12 @@ function intervNaPausa(x){ if(!x||x.sit!=='parada') return null; const a=x.parad
   if(!evs.length&&!ps.length) return null;
   return {evs, ps, txt:'🔧 Intervenção na pausa'+(ps.length?': '+ps.map(p=>corta(p.descricao.split(' (')[0],60)).join(', '):'')+(evs.length?' · '+evs.map(e=>fmt(d(e.data))).join(', '):'')}; }
 function equipesDe(x){ if(!temPartes(x)) return x.equipe; const l=[...new Set(x.partes.map(p=>p.equipe).filter(q=>q&&!/^a definir$/i.test(q)))]; return l.join(' / ')||x.equipe; }
+function parteFeitaAntes(p,D){ let f=p.concluida?(p.feitoEm||'0'):''; if(!f&&p.de){ const o=[].concat(typeof FR!=='undefined'?FR:[],typeof FRU!=='undefined'?FRU:[]).find(z=>z.id===p.de); if(o&&o.status==='Concluída'&&o.termino) f=o.termino; } return !!f&&f<D; }
 function linhasPartes(x,tipo,D,evD){ const out=[]; const mot=x.paradaAgora&&x.paradaAgora.motivo?x.paradaAgora.motivo.toLowerCase():'';
-  for(const p of x.partes){ const ds=resumo(p.descricao.split(' (')[0]);
+  for(const p of x.partes.filter(p=>!parteFeitaAntes(p,D))){ const ds=resumo(p.descricao.split(' (')[0]);
     if(x.sit==='parada'&&p.intervencao){ const ev=(evD||[]).filter(e=>e.tipo==='Intervenção'&&e.texto&&(!e.de||e.de===p.de)); out.push('🔧 Intervenção: '+(tipo==='exec'&&ev.length?resumo(ev[0].texto):ds)); }
     else if(x.sit==='parada') out.push(ds+' – em pausa'+(mot?' ('+mot+')':''));
-    else if(tipo==='exec'){ const ex=(evD||[]).filter(e=>e.tipo==='Execução'&&e.texto&&e.de===p.de); out.push(ex.length?ds+': '+resumo(ex[0].texto):'Continuidade: '+ds); }
+    else if(tipo==='exec'){ const ativos=x.partes.filter(q=>!parteFeitaAntes(q,D)); const meu=e=>e.de===p.de||(!e.de&&(p.de===x.id||ativos.length===1)); const cc=(evD||[]).find(e=>e.tipo==='Concluída'&&e.de&&e.de===p.de); const ex=(evD||[]).filter(e=>e.tipo==='Execução'&&e.texto&&meu(e)); out.push(cc?ds+': concluído ✅':ex.length?ds+': '+resumo(ex[0].texto):'Continuidade: '+ds); }
     else out.push((x.sit==='pendente'?'':'Continuidade: ')+ds); }
   return out; }
 function tituloFr(x){ if(x.otb) return 'OPERAÇÃO TAPA-BURACOS (OTB)';
@@ -2362,7 +2364,7 @@ function gerarMsg(tipo,dia,sel){
   for(const [titulo,lista] of grupos){ if(!lista.length) continue; linhas.push('',titulo,'');
     for(const x of lista){ n++;
       const evD=x.eventos.filter(e=>e.data===D);
-      const st=tipo==='exec'?(evD.some(e=>e.tipo==='Concluída')?'concluida':x.extra&&x.desfecho==='paliativo'?'paliativo':evD.some(e=>e.tipo==='Parada')||x.sit==='parada'?'parada':'andamento'):(x.sit==='parada'?'parada':null);
+      const st=tipo==='exec'?(evD.some(e=>e.tipo==='Concluída'&&!e.de)?'concluida':x.extra&&x.desfecho==='paliativo'?'paliativo':evD.some(e=>e.tipo==='Parada')||x.sit==='parada'?'parada':'andamento'):(x.sit==='parada'?'parada':null);
       const iv=st==='parada'?intervNaPausa(x):null;
       linhas.push('*'+n+'. '+(x._titulo||tituloFr(x))+'*'+(iv?' *🔧 Intervenção*':'')+(st?' '+ESTADO[st]:(tipo==='prog'&&x.sit==='pendente'&&!x._avulso?' *🆕 Início*':'')));
       let corpo=[];
@@ -3345,7 +3347,7 @@ render();
   const done=()=>{ if(loaded.frentes&&loaded.eventos&&loaded.pendencias){ clearTimeout(timer); if(canWrite!==false||window.__PUBLIC__) banner(''); } };
   const onErr=()=>{ clearTimeout(timer); banner('A conexão com os dados caiu. Recarregue a página para continuar.'); };
   db.collection('frentes').onSnapshot(s=>{
-    FR=s.docs.map(x=>{const v=x.data()||{};return {id:x.id,local:str(v.local)||'(sem local)',descricao:str(v.descricao),execucao:str(v.execucao),solicitante:str(v.solicitante),orgao:str(v.orgao),entrada:isoOk(v.entrada),canal:str(v.canal),equipe:str(v.equipe),prioridade:str(v.prioridade),status:str(v.status)||'Nova',inicio:isoOk(v.inicio),previsao:isoOk(v.previsao),termino:isoOk(v.termino),recursos:str(v.recursos),obs:str(v.obs),otb:v.otb===true,servicos:Array.isArray(v.servicos)?v.servicos.filter(q=>q&&q.local).map(q=>({id:str(q.id),local:str(q.local),descricao:str(q.descricao),nup:str(q.nup),feito:q.feito===true,feitoEm:isoOk(q.feitoEm)||''})):[],geo:(v.geo&&isFinite(v.geo.lat)&&isFinite(v.geo.lng))?{lat:+v.geo.lat,lng:+v.geo.lng,aprox:v.geo.aprox===true}:null,excluida:v.excluida===true,extra:v.extra===true,desfecho:str(v.desfecho),unidaA:str(v.unidaA),descricaoAntes:str(v.descricaoAntes),partes:Array.isArray(v.partes)?v.partes.filter(q=>q&&q.descricao).map(q=>({de:str(q.de),descricao:str(q.descricao),equipe:str(q.equipe),solicitante:str(q.solicitante),entrada:isoOk(q.entrada)||'',intervencao:q.intervencao===true})):[],pontos:Array.isArray(v.pontos)?v.pontos.filter(q=>q&&q.local).map(q=>({de:str(q.de),local:str(q.local),descricao:str(q.descricao),solicitante:str(q.solicitante),entrada:isoOk(q.entrada)||'',situacao:['aguardando','andamento','atendido'].includes(q.situacao)?q.situacao:'aguardando',inicio:isoOk(q.inicio)||'',feitoEm:isoOk(q.feitoEm)||'',varios:q.varios===true,aguarda:str(q.aguarda)})):[]};}).filter(f=>!f.excluida);
+    FR=s.docs.map(x=>{const v=x.data()||{};return {id:x.id,local:str(v.local)||'(sem local)',descricao:str(v.descricao),execucao:str(v.execucao),solicitante:str(v.solicitante),orgao:str(v.orgao),entrada:isoOk(v.entrada),canal:str(v.canal),equipe:str(v.equipe),prioridade:str(v.prioridade),status:str(v.status)||'Nova',inicio:isoOk(v.inicio),previsao:isoOk(v.previsao),termino:isoOk(v.termino),recursos:str(v.recursos),obs:str(v.obs),otb:v.otb===true,servicos:Array.isArray(v.servicos)?v.servicos.filter(q=>q&&q.local).map(q=>({id:str(q.id),local:str(q.local),descricao:str(q.descricao),nup:str(q.nup),feito:q.feito===true,feitoEm:isoOk(q.feitoEm)||''})):[],geo:(v.geo&&isFinite(v.geo.lat)&&isFinite(v.geo.lng))?{lat:+v.geo.lat,lng:+v.geo.lng,aprox:v.geo.aprox===true}:null,excluida:v.excluida===true,extra:v.extra===true,desfecho:str(v.desfecho),unidaA:str(v.unidaA),descricaoAntes:str(v.descricaoAntes),partes:Array.isArray(v.partes)?v.partes.filter(q=>q&&q.descricao).map(q=>({de:str(q.de),descricao:str(q.descricao),equipe:str(q.equipe),solicitante:str(q.solicitante),entrada:isoOk(q.entrada)||'',intervencao:q.intervencao===true,concluida:q.concluida===true,feitoEm:isoOk(q.feitoEm)||''})):[],pontos:Array.isArray(v.pontos)?v.pontos.filter(q=>q&&q.local).map(q=>({de:str(q.de),local:str(q.local),descricao:str(q.descricao),solicitante:str(q.solicitante),entrada:isoOk(q.entrada)||'',situacao:['aguardando','andamento','atendido'].includes(q.situacao)?q.situacao:'aguardando',inicio:isoOk(q.inicio)||'',feitoEm:isoOk(q.feitoEm)||'',varios:q.varios===true,aguarda:str(q.aguarda)})):[]};}).filter(f=>!f.excluida);
     FRU=FR.filter(f=>f.unidaA); FR=FR.filter(f=>!f.unidaA);
     if(!s.metadata.fromCache) loaded.frentes=true; done(); render();
   },onErr);
