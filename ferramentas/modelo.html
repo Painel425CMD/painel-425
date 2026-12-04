@@ -2045,7 +2045,7 @@ async function gerarRelatorio(ini,fim,status,op){
   '<h2>Paradas e retomadas</h2>'+li(par.concat(ret).sort((p,q)=>p.data<q.data?-1:1).map(e=>'<li><b>'+fmt(d(e.data))+'</b> · '+(e.tipo==='Parada'?'Parou':'Voltou')+' · '+esc(nome(e.frente))+(e.motivo?' · '+esc(e.motivo):'')+(e.texto?' — '+esc(e.texto):'')+'</li>'))+
   '<h2>Operação Tapa-Buraco sob demanda</h2>'+(otb.length?'<ul class="otb">'+otb.map(o=>'<li><b>'+fmt(d(o.data))+'</b> '+esc(o.vias.join(', '))+'</li>').join('')+'</ul>':'<p class="v">Sem registro na planilha no período.</p>')+
   '<h2>Frentes ativas por equipe</h2>'+Object.keys(porEq).sort().map(eq=>'<p style="margin:8px 0 2px"><b>'+esc(eq)+'</b></p><ul>'+porEq[eq].map(x=>'<li>'+esc(x.local)+' · '+esc(x.descricao)+(x.execucao?' <span class="v">— '+esc(x.execucao)+'</span>':'')+(x.sit==='parada'?' <b>(parada'+(x.paradaAgora&&x.paradaAgora.motivo?': '+esc(x.paradaAgora.motivo):'')+')</b>':'')+'</li>').join('')+'</ul>').join('')+
-  '<h2>Pontos de atenção</h2>'+li(alP.map(o=>'<li>Pendência '+esc(o.p.id)+' sem resposta há '+o.dias+' dias: '+esc(o.p.pedido)+' (aguardando '+esc(o.p.aguardando||'a definir')+')</li>').concat(alF.map(o=>'<li>'+esc(o.x.local)+' parada há '+o.dias+' dias ('+esc(o.x.paradaAgora.motivo||'motivo a confirmar')+')</li>')))+
+  '<h2>Pontos de atenção</h2>'+li(alP.map(o=>'<li>Pendência '+esc(o.p.id)+' sem resposta há '+o.dias+' dias: '+esc(o.p.pedido)+' (aguardando '+esc(o.p.aguardando||'a definir')+')</li>').concat(alF.filter(o=>!op.paradas||op.paradas.includes(o.x.id)).map(o=>'<li>'+esc(o.x.local)+' parada há '+o.dias+' dias ('+esc(o.x.paradaAgora.motivo||'motivo a confirmar')+')</li>')))+
   '<h2>Pendências abertas</h2>'+li(penAbertas.map(p=>'<li><b>'+esc(p.id)+'</b> · '+esc(p.pedido)+' · '+esc(p.situacao)+(p.aguardando?' · aguardando '+esc(p.aguardando):'')+(p.porque?' — '+esc(p.porque):'')+'</li>'))+
   (op.prog?'<h2>Programação'+(op.progData?' de '+fmt(d(op.progData)):'')+'</h2><div class="pg">'+esc(op.prog).replace(/\*/g,'').replace(/\n/g,'<br>')+'</div>':'')+
   '<h2>Fotos'+(dia?' do dia':' do período')+'</h2>'+(imgs.length?'<div class="g">'+imgs.map(i=>'<figure><img src="'+i.u+'" alt=""><figcaption>'+esc(i.cap)+'</figcaption></figure>').join('')+'</div>':'<p class="v">Nenhuma foto lançada no período.</p>')+
@@ -2958,7 +2958,7 @@ function renderRelatorios(){
   if(sel){ const R=REL[sel], dt=d(sel);
     const fotos=R.fotos.map(id=>MD.find(m=>m._id===id)).filter(Boolean);
     const porFr={}; fotos.forEach(m=>{(porFr[m.alvo]=porFr[m.alvo]||[]).push(m);});
-    const paradas=dem.filter(x=>x.paradaAgora&&x.paradaAgora.a<=sel);
+    const paradas=dem.filter(x=>x.paradaAgora&&x.paradaAgora.a<=sel&&(R.paradas||[]).includes(x.id)); // só as que a Maria marcou (04/12)
     const perg=pen.filter(p=>!PFECH.includes(p.situacao)&&p.situacao!=='Respondida'&&MOVE_RE.test(p.aguardando));
     const evd=EV.filter(e=>e.data===sel&&e.tipo!=='Pedido'&&(R.lanc||[]).includes(e._id)); // só os lançamentos que a Maria marcou como relevantes (04/12) const nT=t=>evd.filter(e=>e.tipo===t).length; const frs=[...new Set(evd.map(e=>e.frente))];
     const kpi=el('div',{class:'relkpi'},[[frs.length,'frentes com lançamento'],[nT('Início'),'iniciadas'],[nT('Concluída'),'concluídas'],[nT('Parada'),'paradas no dia'],[fotos.length,'fotos'],[(R.demandas||[]).length,'demandas aceitas']].map(([n,l])=>el('div',{},el('b',{},String(n)),l)));
@@ -2984,7 +2984,7 @@ function renderRelatorios(){
       el('div',{class:'pcb'},el('div',{class:'pct'},'Relatório de '+fmt(dt)+'/'+dt.getFullYear()),el('div',{class:'pcm'},nIt+(nIt===1?' serviço':' serviços')+' · '+R.fotos.length+(R.fotos.length===1?' foto':' fotos')+(R.aprovadoEm?' · aprovado em '+fdh(R.aprovadoEm):''))))); });
   s.appendChild(l); box.appendChild(s);
 }
-let relEdit={}, relPend={}, relSelFotos={}, relSelLanc={}, relDraft={};
+let relEdit={}, relPend={}, relSelFotos={}, relSelLanc={}, relSelPar={}, relDraft={};
 async function uploadRelFotos(itens,D,status){
   if(!AS||!db){ status('Envio de fotos indisponível nesta visualização.','err'); return []; }
   const ids=[], errs=[];
@@ -3018,11 +3018,15 @@ function renderRelAprov(){
   const evDia=EV.filter(e=>e.data===D&&e.tipo!=='Pedido');
   if(!relSelLanc[D]) relSelLanc[D]=new Set(R&&R.lanc||[]);
   const lsel=relSelLanc[D];
+  // frentes paradas: só entram no relatório se a Maria marcar (04/12)
+  const parDia=dem.filter(x=>x.paradaAgora&&x.paradaAgora.a<=D);
+  if(!relSelPar[D]) relSelPar[D]=new Set(R&&R.paradas||[]);
+  const psel=relSelPar[D];
   const info=el('div',{class:'msg',role:'status'});
   const link=SITE_URL+'#relatorios/'+D, linha='Relatório de '+fmt(d(D))+' publicado: '+link;
   const est=R&&R.publico?el('p',{class:'msg ok'},'Publicado em '+fdh(R.aprovadoEm)+(relEdit[D]?'. Você está editando: as mudanças só vão para o site quando você publicar de novo.':'. Aparece no site na próxima atualização (de hora em hora) ou quando você pedir "atualiza o site".'))
     :el('p',{class:'msg'},R&&R.salvoEm?'Rascunho salvo em '+fdh(R.salvoEm)+'. Ainda não está no site.':'Ainda não salvo. Edite à vontade, salve o rascunho e publique quando estiver pronto.');
-  const doc=pub=>({data:D,demandas:demandasAceitas(D),obs:ob.value.trim(),exec:ex.value.trim(),prog:'',progData:'',fotos:fotos.filter(m=>sel.has(m._id)).map(m=>m._id),lanc:evDia.filter(e=>lsel.has(e._id)).map(e=>e._id),salvoEm:Date.now(),aprovadoEm:pub?Date.now():(R&&R.aprovadoEm||0),aprovadoPor:'Maria (Sinarco)',publico:pub,rascunho:!pub});
+  const doc=pub=>({data:D,demandas:demandasAceitas(D),obs:ob.value.trim(),exec:ex.value.trim(),prog:'',progData:'',fotos:fotos.filter(m=>sel.has(m._id)).map(m=>m._id),lanc:evDia.filter(e=>lsel.has(e._id)).map(e=>e._id),paradas:parDia.filter(x=>psel.has(x.id)).map(x=>x.id),salvoEm:Date.now(),aprovadoEm:pub?Date.now():(R&&R.aprovadoEm||0),aprovadoPor:'Maria (Sinarco)',publico:pub,rascunho:!pub});
   const salvar=async pub=>{ if(relPend[D]&&relPend[D].length){ info.className='msg err'; info.textContent='Há fotos novas ainda não salvas. Clique em "Salvar fotos" antes.'; return; }
     const v=doc(pub); try{ await db.collection('relatorios').doc(D).set(v); REL[D]={...v}; relEdit[D]=false; delete relDraft[D];
       if(pub){ for(const m of fotos.filter(m=>sel.has(m._id)&&!m.publico)){ try{ await db.collection('midia').doc(m._id).update({publico:true}); m.publico=true; }catch(e){ writeErr(e); } } try{ await pedir('site',D); }catch(e){ writeErr(e); } }
@@ -3084,6 +3088,8 @@ function renderRelAprov(){
       el('div',{class:'crow'},el('button',{type:'button',class:'btn',onclick:async ev=>{ try{ await navigator.clipboard.writeText(ex.value); ev.target.textContent='Copiado. Cole no grupo.'; }catch(_){ ex.select(); } }},'Copiar mensagem para o grupo')),
       el('div',{class:'rlab'},'Fotos do dia: '+fotos.length+(fotos.length?' (marque as que entram no relatório)':''),editando&&can?el('div',{class:'crow'},bRdo,rdoMsg):null,fotos.length?lista:null,editando&&can?drop:null,editando&&can?pl:null,editando&&can?el('div',{class:'crow'},bSalvarF,fm):null),
       (()=>{ const da=demandasAceitas(D); return el('div',{class:'rlab'},'Demandas extraordinárias aceitas no dia: '+da.length+(da.length?'':' (só entram as aceitas; descartadas e em avaliação não vão)'),da.length?el('ul',{},da.map(x=>el('li',{},el('b',{},x.id),' · '+(x.tipo?x.tipo+' · ':'')+x.pedido+(x.local?' – '+x.local:'')+' · '+x.destino))):null); })(),
+      parDia.length?el('div',{class:'rlab'},'Frentes paradas: '+parDia.length+'. Entram no relatório? Marque só as que devem aparecer.',el('ul',{style:'list-style:none;padding-left:4px;margin:4px 0'},parDia.map(x=>{ const cb=el('input',{type:'checkbox'}); cb.checked=psel.has(x.id); cb.disabled=!editando; cb.addEventListener('change',()=>{ cb.checked?psel.add(x.id):psel.delete(x.id); });
+        return el('li',{},el('label',{},cb,' ',el('b',{},nomeFr(x)),' · desde '+fmt(d(x.paradaAgora.a))+' · '+(x.paradaAgora.motivo||'motivo a confirmar'))); }))):null,
       (()=>{ if(!evDia.length) return null; const frs=[...new Set(evDia.map(e=>e.frente))].map(id=>dem.find(x=>x.id===id)).filter(Boolean);
         const cnt=el('span',{class:'cm'},' · '+lsel.size+' marcado(s) para o relatório');
         return el('details',{class:'rlab'},el('summary',{},el('b',{},'Lançamentos do dia por frente: '+evDia.length),cnt),
@@ -3096,10 +3102,10 @@ function renderRelAprov(){
       can?el('div',{class:'crow'},
         editando?el('button',{type:'button',class:'btn',onclick:()=>salvar(false)},R&&R.publico?'Salvar como rascunho (tira do site)':'Salvar rascunho'):null,
         editando?el('button',{type:'button',class:'btn primary',onclick:()=>salvar(true)},R&&R.publico?'Salvar e publicar alterações':'Salvar e publicar relatório'):null,
-        editando&&R&&R.publico?el('button',{type:'button',class:'btn',onclick:()=>{ relEdit[D]=false; relSelFotos[D]=null; relSelLanc[D]=null; delete relDraft[D]; renderRelAprov(); }},'Cancelar edição'):null,
+        editando&&R&&R.publico?el('button',{type:'button',class:'btn',onclick:()=>{ relEdit[D]=false; relSelFotos[D]=null; relSelLanc[D]=null; relSelPar[D]=null; delete relDraft[D]; renderRelAprov(); }},'Cancelar edição'):null,
         !editando?el('button',{type:'button',class:'btn primary',onclick:()=>{ relEdit[D]=true; renderRelAprov(); }},'Editar'):null,
         DL?el('button',{type:'button',class:'btn',onclick:async ev=>{ const b=ev.currentTarget; b.disabled=true; const st=t=>{ info.className='msg'; info.textContent=t; };
-          try{ const r=await gerarRelatorio(D,D,st,{obs:ob.value.trim(),fotos:fotos.filter(m=>sel.has(m._id)).map(m=>m._id),prog:'',progData:'',demandas:demandasAceitas(D),lanc:evDia.filter(e=>lsel.has(e._id)).map(e=>e._id)}); st('Abrindo o download…'); await DL.save({filename:r.nome,data:new Blob([r.html],{type:'text/html'})}); info.className='msg ok'; info.textContent='Pronto. Abra o arquivo e use "Imprimir / salvar em PDF".'; }
+          try{ const r=await gerarRelatorio(D,D,st,{obs:ob.value.trim(),fotos:fotos.filter(m=>sel.has(m._id)).map(m=>m._id),prog:'',progData:'',demandas:demandasAceitas(D),lanc:evDia.filter(e=>lsel.has(e._id)).map(e=>e._id),paradas:parDia.filter(x=>psel.has(x.id)).map(x=>x.id)}); st('Abrindo o download…'); await DL.save({filename:r.nome,data:new Blob([r.html],{type:'text/html'})}); info.className='msg ok'; info.textContent='Pronto. Abra o arquivo e use "Imprimir / salvar em PDF".'; }
           catch(e){ info.className='msg err'; info.textContent=(e&&(e.code==='declined'||e.code==='cancelled'))?'Download cancelado.':'Não foi possível gerar o arquivo.'; } b.disabled=false; }},'Baixar no formato completo (PDF)'):null,
         !editando?el('button',{type:'button',class:'btn',onclick:async()=>{ try{ await db.collection('relatorios').doc(D).update({publico:false,rascunho:true}); REL[D].publico=false; renderRelAprov(); }catch(e){ writeErr(e); } }},'Despublicar'):null,info):null,
       R&&R.publico&&!relEdit[D]?el('div',{class:'rlink'},el('span',{},linha),el('button',{type:'button',class:'btn',onclick:async ev=>{ try{ await navigator.clipboard.writeText(linha); ev.target.textContent='Copiado'; }catch(_){} }},'Copiar linha para o grupo')):null,
@@ -3491,7 +3497,7 @@ render();
     db.collection('perguntas').onSnapshot(s=>{ PG=s.docs.map(x=>{const v=x.data()||{};return {_id:x.id,texto:str(v.texto),ref:str(v.ref),respondida:v.respondida===true,criadoEm:typeof v.criadoEm==='number'?v.criadoEm:0};}); renderCampo(); },()=>{});
   }
   db.collection('relatorios').onSnapshot(s=>{
-    REL={}; s.docs.forEach(x=>{ const v=x.data()||{}; if(window.__PUBLIC__&&v.publico===false) return; REL[x.id]={data:isoOk(v.data)||x.id,exec:str(v.exec),prog:str(v.prog),progData:isoOk(v.progData)||'',fotos:Array.isArray(v.fotos)?v.fotos.map(str):[],aprovadoEm:typeof v.aprovadoEm==='number'?v.aprovadoEm:0,aprovadoPor:str(v.aprovadoPor),salvoEm:typeof v.salvoEm==='number'?v.salvoEm:0,lanc:Array.isArray(v.lanc)?v.lanc.map(str):[],obs:str(v.obs),publico:v.publico!==false,demandas:Array.isArray(v.demandas)?v.demandas.filter(o=>o&&typeof o==='object').map(o=>({id:str(o.id),tipo:str(o.tipo),pedido:str(o.pedido),local:str(o.local),destino:str(o.destino)})):[]}; });
+    REL={}; s.docs.forEach(x=>{ const v=x.data()||{}; if(window.__PUBLIC__&&v.publico===false) return; REL[x.id]={data:isoOk(v.data)||x.id,exec:str(v.exec),prog:str(v.prog),progData:isoOk(v.progData)||'',fotos:Array.isArray(v.fotos)?v.fotos.map(str):[],aprovadoEm:typeof v.aprovadoEm==='number'?v.aprovadoEm:0,aprovadoPor:str(v.aprovadoPor),salvoEm:typeof v.salvoEm==='number'?v.salvoEm:0,lanc:Array.isArray(v.lanc)?v.lanc.map(str):[],paradas:Array.isArray(v.paradas)?v.paradas.map(str):[],obs:str(v.obs),publico:v.publico!==false,demandas:Array.isArray(v.demandas)?v.demandas.filter(o=>o&&typeof o==='object').map(o=>({id:str(o.id),tipo:str(o.tipo),pedido:str(o.pedido),local:str(o.local),destino:str(o.destino)})):[]}; });
     renderRelatorios(); renderRelAprov(); renderAtencao();
   },()=>{});
   db.collection('agenda').onSnapshot(s=>{
