@@ -805,7 +805,7 @@ header.top{display:block}
     <button class="tab" role="tab" id="t-busca" aria-selected="false" aria-controls="busca" type="button">🔎 Pesquisar</button>
     <span class="tabsep" id="tabsep" aria-hidden="true">Gestão</span>
     <button class="tab int" role="tab" id="t-atencao" aria-selected="false" aria-controls="atencao" type="button">Atenção</button>
-    <button class="tab int" role="tab" id="t-acomp" aria-selected="false" aria-controls="acomp" type="button">Acompanhamento</button>
+    <button class="tab int" role="tab" id="t-acomp" aria-selected="false" aria-controls="campo" type="button" hidden>Acompanhamento</button>
     <button class="tab int" role="tab" id="t-campo" aria-selected="false" aria-controls="campo" type="button">Campo</button>
     <button class="tab int" role="tab" id="t-lanc" aria-selected="false" aria-controls="lancamentos" type="button">Lançar</button>
   </nav>
@@ -885,11 +885,9 @@ header.top{display:block}
   </div>
 
   <div class="view" id="campo" role="tabpanel" aria-labelledby="t-campo" hidden>
-    <div class="campobox" id="campobox"></div>
-  </div>
-
-  <div class="view" id="acomp" role="tabpanel" aria-labelledby="t-acomp" hidden>
+    <!-- Campo + Acompanhamento numa aba só (Maria, 04/12): programação de hoje, recados e perguntas -->
     <div class="campobox" id="acompbox"></div>
+    <div class="campobox" id="campobox"></div>
   </div>
 
 
@@ -3288,7 +3286,7 @@ function extrasParaAprovar(){ const l=XTR.filter(x=>x.situacao==='aguardando'); 
 
 /* ---------- aba Acompanhamento (a Maria confirma o que foi feito na programação do dia) ---------- */
 let AC={}, aDia=null, aSujo=false;
-function renderAcompAuto(){ const v=$('acomp'); if(!v||v.hidden||aSujo) return; renderAcomp(); }
+function renderAcompAuto(){ const v=$('campo'); if(!v||v.hidden||aSujo) return; renderAcomp(); }
 const AST=[['executado','Executado'],['concluido','Finalizado'],['parou','Parou'],['nao','Não executado']];
 const ASTL=Object.fromEntries(AST);
 function acId(D,e){ return (D+'_'+e.k+'_'+e.id).replace(/[\/\s]/g,'-'); }
@@ -3418,16 +3416,17 @@ function renderAcomp(forcar){
 function confirmar(b){ if(b.dataset.ok==='1') return true; b.dataset.ok='1'; b.textContent='Toque de novo para substituir'; setTimeout(()=>{ b.dataset.ok=''; b.textContent='Refazer rascunho'; },5000); return false; }
 
 /* ---------- abas ---------- */
-const VIEWS={busca:'t-busca',atencao:'t-atencao',painel:'t-painel',programadas:'t-prog',agenda:'t-agenda',relatorios:'t-rel',fotos:'t-fotos',montar:'t-prog',campo:'t-campo',acomp:'t-acomp',lancamentos:'t-lanc'};
+const VIEWS={busca:'t-busca',atencao:'t-atencao',painel:'t-painel',programadas:'t-prog',agenda:'t-agenda',relatorios:'t-rel',fotos:'t-fotos',montar:'t-prog',campo:'t-campo',lancamentos:'t-lanc'};
 let relSel=null;
 function go(name){
+  if(name==='acomp') name='campo';
   if(name==='conversas'){ name='lancamentos'; setTimeout(()=>{ const c=$('cvdet'); if(c){ c.open=true; c.scrollIntoView({behavior:'smooth',block:'start'}); } },60); }
   if(name&&name.startsWith('relatorios/')){ relSel=name.split('/')[1]||null; name='relatorios'; } else if(name==='relatorios') relSel=null;
   if(!VIEWS[name]||(window.__PUBLIC__&&(name==='atencao'||name==='lancamentos'||name==='campo'||name==='acomp'||name==='conversas'||name==='montar'))) name='painel';
   for(const v of Object.keys(VIEWS)) $(v).hidden=v!==name; for(const t of new Set(Object.values(VIEWS))) $(t).setAttribute('aria-selected',String(t===VIEWS[name])); document.querySelectorAll('.psw button').forEach(b=>{ b.classList.toggle('primary',b.dataset.v===name); b.setAttribute('aria-pressed',String(b.dataset.v===name)); });
   const h=name==='painel'?'':'#'+name+(name==='relatorios'&&relSel?'/'+relSel:'');
   if(name==='relatorios'){ renderRelatorios(); renderRelAprov(); }
-  if(name==='acomp'){ aSujo=false; renderAcomp(); }
+  if(name==='campo'){ aSujo=false; renderAcomp(); }
   if(name==='fotos') renderFotos();
   if(name==='busca'){ renderBusca(); setTimeout(()=>{ const i=$('bq'); if(i) i.focus(); },50); }
   if(location.hash!==h) history.replaceState(null,'',h||location.pathname+location.search);
