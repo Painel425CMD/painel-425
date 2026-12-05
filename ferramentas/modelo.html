@@ -2832,11 +2832,11 @@ function pareceAtendido(p){ if(p.situacao==='atendido'||p.varios) return null; c
 function pontoTxt(p){ return corta(p.local,90); }
 function otbLinhas(x,tipo,D,evD){ const out=[]; const ps=x.pontos||[];
   if(tipo==='exec'){ const o=OT.find(o=>o.data===D); const ex=(evD||[]).filter(e=>e.tipo==='Execução'&&e.texto&&!e.de);
-    out.push(o?'Vias atendidas: '+o.vias.join(', '):ex.length?resumo(ex[0].texto):'Continuidade da Operação Tapa-Buraco sob demanda');
+    out.push(o?'Vias atendidas: '+o.vias.join(', '):ex.length?resumo(ex[0].texto):'Tapa-buraco sob demanda segundo ordem de priorização do fiscal Wesley');
     for(const p of ps.filter(p=>p.situacao==='atendido'&&p.feitoEm===D)) out.push('✅ '+pontoTxt(p)+': atendido');
     for(const p of ps.filter(p=>p.situacao==='andamento'&&(!p.inicio||p.inicio<=D))){ const e=(evD||[]).find(e=>e.de===p.de&&e.texto&&(e.tipo==='Execução'||e.tipo==='Nota')); out.push('🚧 '+pontoTxt(p)+' (desde '+fmt(d(p.inicio||p.entrada))+')'+(e?': '+resumo(e.texto):': em andamento')); }
     return out; }
-  out.push('Continuidade da Operação Tapa-Buraco sob demanda');
+  out.push('Tapa-buraco sob demanda segundo ordem de priorização do fiscal Wesley');
   for(const p of ps.filter(p=>p.situacao==='andamento')) out.push('🚧 '+pontoTxt(p)+' (desde '+fmt(d(p.inicio||p.entrada))+')');
   for(const p of ps.filter(p=>p.situacao==='aguardando')) out.push('Ponto pedido: '+pontoTxt(p)+(p.aguarda?' – aguarda '+p.aguarda:''));
   return out; }
