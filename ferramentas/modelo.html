@@ -1991,7 +1991,7 @@ function otbSection(){
 }
 
 /* ---------- alertas ---------- */
-const ALERTA_PEND=15, ALERTA_PARADA=7;
+const ALERTA_PEND=7, ALERTA_PARADA=7;
 function ultimaAtividade(p){ let t=d(p.data); for(const h of p.hist){ const hd=d(h.data); if(hd&&(!t||hd>t)) t=hd; } return t; }
 function calcAlertas(){
   const pend=penAbertas.map(p=>({p,t:ultimaAtividade(p)})).filter(o=>o.t&&(TODAY-o.t)/DAY>ALERTA_PEND).map(o=>({...o,dias:Math.round((TODAY-o.t)/DAY)})).sort((a,b)=>b.dias-a.dias);
@@ -3186,6 +3186,15 @@ function calcAtencao(){
   const xN=XTR.filter(x=>x.situacao==='aguardando'); if(xN.length) add('media','Serviços extras',xN.length+(xN.length===1?' serviço extra do Campo para aprovar':' serviços extras do Campo para aprovar'),'De '+[...new Set(xN.map(x=>x.quem))].join(', '),[['Revisar',()=>{ go('acomp'); setTimeout(()=>{ const s=[...document.querySelectorAll('#acompbox h2')].find(h=>/Serviços extras do Campo/.test(h.textContent)); s&&s.scrollIntoView({behavior:'smooth'}); },100); }]]);
   // 3b. acompanhamento sem resposta (depois das 16h)
   if(util(hj)&&hora>=16){ const sem=aItensDia(hj).filter(o=>!aRespostas(hj,o).length); if(sem.length) add(hora>=17?'alta':'media','Acompanhamento',sem.length+(sem.length===1?' item da programação de hoje sem resposta':' itens da programação de hoje sem resposta'),'Diga se foi executado, se parou e se continua amanhã. Isso monta a programação de amanhã.',[['Responder agora',()=>{ aDia=hj; go('acomp'); window.scrollTo({top:0}); }]]); }
+  // 3c. divergências do dia (Maria, 04/12): cruza programação, fotos do RDO, lançamentos e pendências; a Maria decide
+  try{ for(const D of [...new Set([hj,ontem])]){ const P=PROG[D]; const ids=new Set((P&&P.itens||[]).filter(e=>e&&e.on).map(e=>aliasDe(e.id)));
+      const fotD=MD.filter(m=>m.data===D&&!m.removido&&dem.some(x=>x.id===m.alvo)); const frF=[...new Set(fotD.map(m=>m.alvo))];
+      frF.forEach(fid=>{ const x=dem.find(y=>y.id===fid); if(!x) return; const n=fotD.filter(m=>m.alvo===fid).length;
+        if(x.paradaAgora&&x.paradaAgora.a<=D&&!EV.some(e=>e.frente===fid&&e.data===D&&e.tipo==='Parada')) add('media','Divergências do dia',nomeFr(x),fmt(d(D))+': está como parada, mas tem '+n+' foto(s) do dia. Confirme se voltou e lance a retomada.',[['Ver frente',()=>showDet(fid)]]);
+        else if(x.sit==='concluida'&&x.termino&&x.termino<D) add('media','Divergências do dia',nomeFr(x),fmt(d(D))+': está concluída desde '+fmt(d(x.termino))+', mas tem '+n+' foto(s) do dia.',[['Ver frente',()=>showDet(fid)]]);
+        else if(P&&ids.size&&!ids.has(fid)&&!x.otb) add('info','Divergências do dia',nomeFr(x),fmt(d(D))+': tem '+n+' foto(s), mas não estava na programação. Foi mudança do dia ou serviço extra?',[['Ver frente',()=>showDet(fid)]]); }); }
+    penAbertas.forEach(p=>{ const x=p.frente&&dem.find(y=>y.id===p.frente); if(x&&x.sit==='concluida') add('media','Divergências do dia',p.id+' · '+corta(p.pedido,90),'Pendência aberta, mas a frente '+nomeFr(x)+' está concluída. Pode fechar?',[['Ver',()=>showPend(p.id)]]); });
+  }catch(e){ console.warn('divergencias',e); }
   // 4. frentes
   dem.forEach(x=>{
     if(x.paradaAgora){ const n=diasDesde(x.paradaAgora.a); if(n>ALERTA_PARADA) add('alta','Frentes paradas',x.local,'Parada há '+n+' dias · '+(x.paradaAgora.motivo||'motivo a confirmar')+' · combine a retomada',[['Atualizar',()=>showDet(x.id)]]); }
