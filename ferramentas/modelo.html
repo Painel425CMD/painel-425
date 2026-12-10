@@ -974,9 +974,9 @@ const iso = x => x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+
 const TODAY = (()=>{const t=new Date();t.setHours(12,0,0,0);return t;})();
 const $ = id => document.getElementById(id);
 
-const TIPOS=['Execução','Parada','Retomada','Início','Previsão','Concluída','Intervenção','Nota','Pedido'];
-const TIPO_LABEL={Reprogramada:'Reprogramada','Execução':'O que foi feito (andamento)',Parada:'Frente parou',Retomada:'Frente voltou',Início:'Frente começou',Previsão:'Nova previsão de término',Concluída:'Frente concluída','Intervenção':'Intervenção durante a pausa',Nota:'Anotação',Pedido:'Pedido recebido'};
-const TIPO_COR={Reprogramada:'var(--plan)','Execução':'var(--accent)',Parada:'var(--pause)',Retomada:'var(--run)',Início:'var(--run)',Previsão:'var(--plan)',Concluída:'var(--done)','Intervenção':'#c77700',Nota:'var(--muted)',Pedido:'var(--ink)'};
+const TIPOS=['Execução','Parada','Retomada','Início','Previsão','Programada','Concluída','Intervenção','Nota','Pedido'];
+const TIPO_LABEL={Programada:'Programada (retomada/início)',Reprogramada:'Reprogramada','Execução':'O que foi feito (andamento)',Parada:'Frente parou',Retomada:'Frente voltou',Início:'Frente começou',Previsão:'Nova previsão de término',Concluída:'Frente concluída','Intervenção':'Intervenção durante a pausa',Nota:'Anotação',Pedido:'Pedido recebido'};
+const TIPO_COR={Programada:'var(--plan)',Reprogramada:'var(--plan)','Execução':'var(--accent)',Parada:'var(--pause)',Retomada:'var(--run)',Início:'var(--run)',Previsão:'var(--plan)',Concluída:'var(--done)','Intervenção':'#c77700',Nota:'var(--muted)',Pedido:'var(--ink)'};
 const MOTIVOS=['Chuva','Falta de material','Falta de equipe','Equipamento','Prioridade da fiscalização','Prioridade para outra frente','Liberação de terceiros (Copasa, Cemig)','Outro'];
 
 const SIT = {
@@ -1030,6 +1030,9 @@ function derive(){
     const x={...f,status,inicio,termino,previsao,pausas,eventos:evs};
     x.sit = status==='Em execução'?'andamento':status==='Pausada'?'parada':status==='Concluída'?'concluida':'pendente';
     x.paradaAgora = x.sit==='parada' ? pausas[pausas.length-1] : null;
+    // RETOMADA/INÍCIO PROGRAMADO (Maria, 10/12): evento "Programada" com a data prevista; vale até aparecer execução, retomada, início ou conclusão nessa data ou depois
+    x.progRet=null; if(x.sit!=='concluida'){ const pg=evs.filter(e=>e.tipo==='Programada'&&e.previsao&&e.data<=hj).pop();
+      if(pg&&!evs.some(e=>['Execução','Retomada','Início','Intervenção','Concluída'].includes(e.tipo)&&e.data>=pg.previsao&&e.data<=hj)) x.progRet={a:pg.previsao,em:pg.data,texto:pg.texto||'',passou:pg.previsao<hj}; }
     return x;
   });
   pen = PD.map(p=>({...p,frente:p.frente?aliasDe(p.frente):p.frente,hist:PH.filter(h=>h.pendencia===p.id&&!(window.__PUBLIC__&&h.interna)).sort((a,b)=>(a.data<b.data?-1:a.data>b.data?1:(a.criadoEm||0)-(b.criadoEm||0)))})); penAbertas = pen.filter(p=>!PFECH.includes(p.situacao));
@@ -1151,7 +1154,7 @@ function frenteCard(x,P){
   const c=SIT[x.sit].c;
   const ini=d(x.inicio), prev=d(x.previsao), fim=d(x.termino), ent=d(x.entrada);
   const stopTxt = x.paradaAgora ? 'Parada desde '+fmt(d(x.paradaAgora.a))+' · '+(x.paradaAgora.motivo||'motivo a confirmar') : null;
-  const datas=[ent?'Pedido '+fmt(ent):null, ini?(ini>TODAY?'Início previsto '+fmt(ini):'Início '+fmt(ini)):null, fim?'Concluída '+fmt(fim):(prev?'Previsão '+fmt(prev):(x.sit==='concluida'?null:'Sem previsão de término'))].filter(Boolean).join(' · ');
+  const datas=[x.progRet?(x.progRet.passou?'⚠️ Estava programada para '+fmt(d(x.progRet.a))+' (sem registro)':'📅 Programada para '+fmt(d(x.progRet.a))):null,ent?'Pedido '+fmt(ent):null, ini?(ini>TODAY?'Início previsto '+fmt(ini):'Início '+fmt(ini)):null, fim?'Concluída '+fmt(fim):(prev?'Previsão '+fmt(prev):(x.sit==='concluida'?null:'Sem previsão de término'))].filter(Boolean).join(' · ');
   // barrinha
   const bar=el('div',{class:'cbar'});
   const seg=(a,b,col,cls)=>{ if(!a||!b||b<a) return; const l=P(a), w=Math.max(1.5,P(new Date(b.getTime()+DAY))-l); bar.appendChild(el('span',{class:'cs'+(cls?' '+cls:''),style:'left:'+l+'%;width:'+w+'%;--c:'+col})); };
@@ -1311,7 +1314,7 @@ function showDet(id){
       el('span',{class:'dt'},fmt(d(e.data))+(e.data&&e.data.slice(0,4)!==String(TODAY.getFullYear())?'/'+e.data.slice(2,4):'')),
       el('span',{class:'bul'}),
       el('div',{class:'tx'},el('b',{},TIPO_LABEL[e.tipo]||e.tipo),
-        e.tipo==='Parada'?' · '+(e.motivo||'motivo a confirmar'):'', e.tipo==='Previsão'&&e.previsao?' para '+fmt(d(e.previsao)):'',
+        e.tipo==='Parada'?' · '+(e.motivo||'motivo a confirmar'):'', (e.tipo==='Previsão'||e.tipo==='Programada')&&e.previsao?' para '+fmt(d(e.previsao)):'',
         e.quem?el('span',{class:'m'},(e.tipo==='Pedido'?'Pedido por ':'Quem pediu/decidiu: ')+e.quem):null,
         e.texto?el('span',{class:'m'},e.texto):null, gallery(mediaOf(x.id,e._id),true), edt, del)));
   }
@@ -1359,7 +1362,7 @@ function quickForm(x,old){
   if(old){ tipo.value=old.tipo; data.value=old.data; mot.value=old.motivo||''; quem.value=old.quem||''; prev.value=old.previsao||''; texto.value=old.texto||''; }
   const msg=el('span',{class:'msg',role:'status'});
   const lMot=el('label',{},'Motivo',mot), lPrev=el('label',{},'Nova previsão',prev);
-  const sync=()=>{lMot.hidden=tipo.value!=='Parada'; lPrev.hidden=tipo.value!=='Previsão';};
+  const sync=()=>{lMot.hidden=tipo.value!=='Parada'; lPrev.hidden=!['Previsão','Programada'].includes(tipo.value);};
   tipo.addEventListener('change',sync); sync();
   const btn=el('button',{class:'btn primary',type:'button'},old?'Salvar alteração':'Salvar');
   const pk=AS?mediaPicker(null):null;
@@ -1367,10 +1370,10 @@ function quickForm(x,old){
   if(pk) pk.listen(f);
   btn.addEventListener('click',async()=>{
     if(!data.value){msg.className='msg err';msg.textContent='Informe a data.';return;}
-    if(tipo.value==='Previsão'&&!prev.value){msg.className='msg err';msg.textContent='Informe a nova previsão.';return;}
+    if(['Previsão','Programada'].includes(tipo.value)&&!prev.value){msg.className='msg err';msg.textContent=tipo.value==='Programada'?'Informe a data programada.':'Informe a nova previsão.';return;}
     if(tipo.value==='Execução'&&!texto.value.trim()){msg.className='msg err';msg.textContent='Escreva o que foi feito.';return;}
     btn.disabled=true; msg.className='msg'; msg.textContent='Salvando…';
-    const body={frente:x.id,data:data.value,tipo:tipo.value,motivo:tipo.value==='Parada'?mot.value:'',quem:quem.value.trim(),texto:texto.value.trim(),previsao:tipo.value==='Previsão'?prev.value:''};
+    const body={frente:x.id,data:data.value,tipo:tipo.value,motivo:tipo.value==='Parada'?mot.value:'',quem:quem.value.trim(),texto:texto.value.trim(),previsao:['Previsão','Programada'].includes(tipo.value)?prev.value:''};
     let ok;
     if(old){ try{ await db.collection('eventos').doc(old._id).set({...body,criadoEm:old.criadoEm||Date.now()}); ok=old._id; }catch(err){ writeErr(err); ok=false; } }
     else ok=await saveEvent(body);
@@ -2155,7 +2158,7 @@ function fillSelects(){
 (function initForms(){
   const t=$('evTipo'); TIPOS.forEach(x=>t.appendChild(el('option',{value:x},TIPO_LABEL[x])));
   const m=$('evMotivo'); m.appendChild(el('option',{value:''},'—')); MOTIVOS.forEach(x=>m.appendChild(el('option',{},x)));
-  const sync=()=>{ $('evMotivo').closest('label').hidden=t.value!=='Parada'; $('lbPrev').hidden=t.value!=='Previsão'; };
+  const sync=()=>{ $('evMotivo').closest('label').hidden=t.value!=='Parada'; $('lbPrev').hidden=!['Previsão','Programada'].includes(t.value); };
   t.addEventListener('change',sync); sync();
   $('evData').value=iso(TODAY); $('frData').value=iso(TODAY); $('pdData').value=iso(TODAY);
 })();
@@ -2178,10 +2181,10 @@ $('formEv').addEventListener('submit',async e=>{
   const fr=$('evFrente').value, data=$('evData').value, tipo=$('evTipo').value;
   if(!fr) return msg('evMsg','Escolha a frente.','err');
   if(!data) return msg('evMsg','Informe a data.','err');
-  if(tipo==='Previsão'&&!$('evPrev').value) return msg('evMsg','Informe a nova previsão.','err');
+  if(['Previsão','Programada'].includes(tipo)&&!$('evPrev').value) return msg('evMsg',tipo==='Programada'?'Informe a data programada.':'Informe a nova previsão.','err');
   if(tipo==='Execução'&&!$('evTexto').value.trim()) return msg('evMsg','Escreva o que foi feito.','err');
   const b=e.submitter||$('formEv').querySelector('button[type=submit]'); b.disabled=true; msg('evMsg','Salvando…');
-  const ok=await saveEvent({frente:fr,data,tipo,motivo:tipo==='Parada'?$('evMotivo').value:'',quem:$('evQuem').value.trim(),texto:$('evTexto').value.trim(),previsao:tipo==='Previsão'?$('evPrev').value:''});
+  const ok=await saveEvent({frente:fr,data,tipo,motivo:tipo==='Parada'?$('evMotivo').value:'',quem:$('evQuem').value.trim(),texto:$('evTexto').value.trim(),previsao:['Previsão','Programada'].includes(tipo)?$('evPrev').value:''});
   if(ok&&PK.formEv&&PK.formEv.files.length){ await uploadMedia(PK.formEv.files,fr,ok,fst('evMsg')); PK.formEv.reset(); b.disabled=false; $('evTexto').value=''; $('evQuem').value=''; $('evPrev').value=''; return; }
   b.disabled=false;
   if(ok){ msg('evMsg','Ocorrência salva.','ok'); $('evTexto').value=''; $('evQuem').value=''; $('evPrev').value=''; }
@@ -2248,7 +2251,7 @@ function renderLog(){
       el('span',{style:'font-variant-numeric:tabular-nums;color:var(--muted)'},fmt(d(e.data))),
       el('div',{},el('span',{class:'pill',style:'--c:'+(TIPO_COR[e.tipo]||'var(--muted)')+';--bgc:var(--bg);margin-right:6px'},TIPO_LABEL[e.tipo]||e.tipo),
         el('a',{href:'#',onclick:ev=>{ev.preventDefault();showDet(e.frente);}},f?f.local:e.frente),
-        el('div',{class:'m'},[e.tipo==='Parada'&&e.motivo?e.motivo:'',e.quem,e.texto,e.tipo==='Previsão'&&e.previsao?'nova previsão '+fmt(d(e.previsao)):''].filter(Boolean).join(' · '))),
+        el('div',{class:'m'},[e.tipo==='Parada'&&e.motivo?e.motivo:'',e.quem,e.texto,e.tipo==='Previsão'&&e.previsao?'nova previsão '+fmt(d(e.previsao)):e.tipo==='Programada'&&e.previsao?'programada para '+fmt(d(e.previsao)):''].filter(Boolean).join(' · '))),
       canWrite!==false&&db?delBtn(()=>db.collection('eventos').doc(e._id).delete()):el('span')));
   }
 }
@@ -2581,8 +2584,9 @@ let calMes=null, calDia=null;
 function agCalendario(){
   const hj=iso(TODAY); if(!calMes) calMes=hj.slice(0,7);
   const [Y,M]=calMes.split('-').map(Number); const ini=new Date(Y,M-1,1), dias=new Date(Y,M,0).getDate();
-  const porDia={}; AGV().filter(a=>a.data&&a.data.startsWith(calMes)).forEach(a=>(porDia[a.data]=porDia[a.data]||[]).push(a));
-  const prDia={}; dem.filter(x=>x.sit==='pendente'&&x.inicio&&x.inicio.startsWith(calMes)).forEach(x=>(prDia[x.inicio]=prDia[x.inicio]||[]).push(x));
+  const porDia={}; AG.filter(a=>(!agFeito(a)||a.cancelada)&&a.data&&a.data.startsWith(calMes)).forEach(a=>(porDia[a.data]=porDia[a.data]||[]).push(a));
+  const prDia={}; dem.filter(x=>x.sit==='pendente'&&x.inicio&&x.inicio.startsWith(calMes)&&!x.progRet).forEach(x=>(prDia[x.inicio]=prDia[x.inicio]||[]).push(x));
+  dem.filter(x=>x.progRet&&x.progRet.a.startsWith(calMes)).forEach(x=>(prDia[x.progRet.a]=prDia[x.progRet.a]||[]).push(x));
   const mesN=ini.toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
   const muda=n=>{ const t=new Date(Y,M-1+n,1); calMes=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0'); calDia=null; renderAgenda(); };
   const g=el('div',{class:'calg'},['dom','seg','ter','qua','qui','sex','sáb'].map(x=>el('div',{class:'calh'},x)));
@@ -2593,8 +2597,8 @@ function agCalendario(){
   const s=el('section',{class:'card calbox'},el('div',{class:'calhd'},el('button',{type:'button',class:'btn',onclick:()=>muda(-1),'aria-label':'Mês anterior'},'‹'),el('h2',{},mesN.charAt(0).toUpperCase()+mesN.slice(1)),el('button',{type:'button',class:'btn',onclick:()=>muda(1),'aria-label':'Próximo mês'},'›')),g);
   const can=canWrite!==false&&db&&!window.__PUBLIC__;
   if(calDia){ const its=(porDia[calDia]||[]).sort((a,b)=>(a.hora||'').localeCompare(b.hora||'')); const prs=prDia[calDia]||[]; const l=el('div',{class:'calist'},el('div',{class:'calsel'},fmt(d(calDia))+' · '+((its.length+prs.length)?(its.length+prs.length)+((its.length+prs.length)===1?' item':' itens'):'nada marcado')));
-    its.forEach(a=>l.appendChild(el('button',{type:'button',class:'calit',style:'--c:'+(AGCOR[a.tipo]||'var(--muted)'),onclick:()=>{ const c=[...document.querySelectorAll('#agendabox .agc')].find(n=>n.textContent.includes(a.titulo)); if(c){ c.scrollIntoView({behavior:'smooth',block:'center'}); c.classList.add('pisca'); setTimeout(()=>c.classList.remove('pisca'),1500); } }},el('i',{}),el('span',{},(a.hora?a.hora+' · ':'')+a.tipo+' · '+a.titulo))));
-    prs.forEach(x=>l.appendChild(el('button',{type:'button',class:'calit',style:'--c:var(--plan)',onclick:()=>showDet(x.id)},el('i',{}),el('span',{},'Início programado · '+x.local)))); s.appendChild(l); }
+    its.forEach(a=>l.appendChild(el('button',{type:'button',class:'calit',style:'--c:'+(AGCOR[a.tipo]||'var(--muted)'),onclick:()=>{ const c=[...document.querySelectorAll('#agendabox .agc')].find(n=>n.textContent.includes(a.titulo)); if(c){ c.scrollIntoView({behavior:'smooth',block:'center'}); c.classList.add('pisca'); setTimeout(()=>c.classList.remove('pisca'),1500); } }},el('i',{}),el('span',{},(a.hora?a.hora+' · ':'')+a.tipo+' · '+a.titulo,a.cancelada?el('span',{class:'calcanc',style:'display:block;font-size:.85em;color:var(--risk)'},'❌ Cancelada'+(a.canceladaPor?' por '+a.canceladaPor:'')+(a.canceladaMotivo?' · motivo: '+a.canceladaMotivo:'')):null))));
+    prs.forEach(x=>l.appendChild(el('button',{type:'button',class:'calit',style:'--c:var(--plan)',onclick:()=>showDet(x.id)},el('i',{}),el('span',{},(x.progRet?'Programada · ':'Início programado · ')+x.local+(x.progRet&&x.progRet.texto?' · '+corta(x.progRet.texto,80):''))))); s.appendChild(l); }
   else s.appendChild(el('p',{class:'msg calleg'},Object.entries(AGCOR).filter(([t])=>t!=='Visita').map(([t,c])=>el('span',{class:'calt'},el('i',{style:'--c:'+c}),t)),el('span',{class:'calt'},el('i',{class:'pr'}),'Início de frente')));
   return s;
 }
@@ -3190,7 +3194,7 @@ function calcAtencao(){
   if(util(hj)&&hora>=17&&!(REL[hj]&&REL[hj].publico)) add('media','Relatório diário','Relatório de hoje ('+fmt(TODAY)+') ainda não aprovado','Depois do fechamento das 17h47',[['Revisar e aprovar',abreRel(hj)]]);
   // 3. programação do próximo dia
   const D2=proxDiaUtil(); const P2=PROG[D2];
-  if(!(P2&&P2.salvoEm)) add(hora>=17?'alta':'media','Programação','Programação de '+fmt(d(D2))+' ('+DSEM[d(D2).getDay()]+') ainda não salva',P2&&(P2.itens||[]).length?'Tem lista montada, falta gerar o texto e salvar':'A rotina das 17h47 usa a ordem padrão se você não montar',[['Montar programação',()=>{ mDia=D2; go('montar'); renderMontar(); mIrMontar(); }]]);
+  if(!(P2&&P2.salvoEm)&&hora>=18) add('alta','Programação','Programação de '+fmt(d(D2))+' ('+DSEM[d(D2).getDay()]+') ainda não salva',P2&&(P2.itens||[]).length?'Tem lista montada, falta gerar o texto e salvar':'A rotina das 17h47 usa a ordem padrão se você não montar',[['Montar programação',()=>{ mDia=D2; go('montar'); renderMontar(); mIrMontar(); }]]);
   const xN=XTR.filter(x=>x.situacao==='aguardando'); if(xN.length) add('media','Serviços extras',xN.length+(xN.length===1?' serviço extra do Campo para aprovar':' serviços extras do Campo para aprovar'),'De '+[...new Set(xN.map(x=>x.quem))].join(', '),[['Revisar',()=>{ go('acomp'); setTimeout(()=>{ const s=[...document.querySelectorAll('#acompbox h2')].find(h=>/Serviços extras do Campo/.test(h.textContent)); s&&s.scrollIntoView({behavior:'smooth'}); },100); }]]);
   // 3b. acompanhamento sem resposta (depois das 16h)
   if(util(hj)&&hora>=16){ const sem=aItensDia(hj).filter(o=>!aRespostas(hj,o).length); if(sem.length) add(hora>=17?'alta':'media','Acompanhamento',sem.length+(sem.length===1?' item da programação de hoje sem resposta':' itens da programação de hoje sem resposta'),'Diga se foi executado, se parou e se continua amanhã. Isso monta a programação de amanhã.',[['Responder agora',()=>{ aDia=hj; go('acomp'); window.scrollTo({top:0}); }]]); }
@@ -3205,6 +3209,8 @@ function calcAtencao(){
   }catch(e){ console.warn('divergencias',e); }
   // 4. frentes
   dem.forEach(x=>{
+    if(x.progRet&&!x.progRet.passou) return; // programada: sai da Atenção até a data
+    if(x.progRet&&x.progRet.passou){ add('alta','Programação não confirmada',x.local,'Estava programada para '+fmt(d(x.progRet.a))+(x.progRet.texto?' ('+corta(x.progRet.texto,90)+')':'')+' e não há registro de que começou. Atualize a frente ou reprograme.',[['Atualizar',()=>showDet(x.id)],['Reprogramar',()=>reprogramar(x)]]); return; }
     if(x.paradaAgora){ const n=diasDesde(x.paradaAgora.a); if(n>ALERTA_PARADA) add('alta','Frentes paradas',x.local,'Parada há '+n+' dias · '+(x.paradaAgora.motivo||'motivo a confirmar')+' · combine a retomada',[['Atualizar',()=>showDet(x.id)]]); }
     if(x.sit==='andamento'&&x.previsao&&x.previsao<hj) add('alta','Previsão vencida',x.local,'Previsão de término era '+fmt(d(x.previsao))+' · reprograme ou conclua',[['Reprogramar',()=>reprogramar(x)],['Atualizar',()=>showDet(x.id)]]);
     if(x.sit==='andamento'&&!x.otb){ const ult=ultimoSinal(x,hj); const n=ult?diasDesde(ult):0; if(n>=3) add('media','Sem registro recente',x.local,'Em andamento, sem registro há '+n+' dias'+(x.equipe?' · '+x.equipe:''),[['Segue em andamento',async ev=>{ ev.target.disabled=true; const r=await saveEvent({frente:x.id,data:hj,tipo:'Nota',motivo:'',quem:aQuem(),texto:'Segue em andamento (confirmado na aba Atenção).',previsao:''}); if(!r) ev.target.disabled=false; }],['Registrar',()=>showDet(x.id)]]); }
@@ -3519,7 +3525,7 @@ render();
     renderRelatorios(); renderRelAprov(); renderAtencao();
   },()=>{});
   db.collection('agenda').onSnapshot(s=>{
-    AG=s.docs.map(x=>{const v=x.data()||{};return {_id:x.id,data:isoOk(v.data)||'',hora:str(v.hora),tipo:str(v.tipo)||'Aviso',titulo:str(v.titulo),texto:str(v.texto),local:str(v.local),pendencia:str(v.pendencia),frente:str(v.frente),quem:str(v.quem),publico:v.publico!==false,removido:!!v.removido,feitoEm:isoOk(v.feitoEm)||'',criadoEm:typeof v.criadoEm==='number'?v.criadoEm:0};}).filter(a=>a.titulo&&!a.removido&&(!window.__PUBLIC__||a.publico));
+    AG=s.docs.map(x=>{const v=x.data()||{};return {_id:x.id,data:isoOk(v.data)||'',hora:str(v.hora),tipo:str(v.tipo)||'Aviso',titulo:str(v.titulo),texto:str(v.texto),local:str(v.local),pendencia:str(v.pendencia),frente:str(v.frente),quem:str(v.quem),publico:v.publico!==false,removido:!!v.removido,feitoEm:isoOk(v.feitoEm)||'',cancelada:!!v.cancelada,canceladaEm:isoOk(v.canceladaEm)||'',canceladaPor:str(v.canceladaPor),canceladaMotivo:str(v.canceladaMotivo),criadoEm:typeof v.criadoEm==='number'?v.criadoEm:0};}).filter(a=>a.titulo&&!a.removido&&(!window.__PUBLIC__||a.publico));
     renderAgenda(); renderAtencao();
   },()=>{});
   db.collection('pendencias').onSnapshot(s=>{
