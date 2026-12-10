@@ -2530,23 +2530,33 @@ const AGTIPOS=['Entrega','Combinado','Reunião','Visita','Aviso','Pergunta'];
 const AGCOR={Entrega:'var(--run)',Combinado:'var(--plan)','Reunião':'var(--accent)',Visita:'var(--accent)',Aviso:'var(--pause)',Pergunta:'var(--pend)'};
 const DSEM=['dom','seg','ter','qua','qui','sex','sáb'];
 const MOVE_RE=/move|gleid|wesley|patrick|\bana\b|fiscaliza/i;
-function agFeito(a){ if(a.feitoEm) return true;
+function agFeito(a){ if(a.feitoEm||a.cancelada) return true;
   const fc=id=>{ const x=id&&dem.find(f=>f.id===id); return !!(x&&x.sit==='concluida'); };
   if(fc(a.frente)) return true;
   const p=a.pendencia&&pen.find(q=>q.id===a.pendencia); return !!(p&&(p.situacao==='Fechada'||(p.frente&&fc(p.frente))));
 }
 const AGV=()=>AG.filter(a=>!agFeito(a));
 function agRemover(a,b){ if(b){ b.disabled=true; b.textContent='removendo…'; } return db.collection('agenda').doc(a._id).update({removido:true,removidoEm:iso(TODAY)}).catch(e=>{ writeErr(e); if(b){ b.disabled=false; b.textContent='Remover da agenda'; } }); }
+function agCancelar(a,b){ const card=b.closest('.agc'); if(!card||card.querySelector('.agcform')) return;
+  const q=el('input',{type:'text',placeholder:'ex.: Gleidstone (Move), Maria…'}); const mo=el('input',{type:'text',placeholder:'ex.: chuva, pedido da fiscalização…'}); const m=el('div',{class:'msg'});
+  const f=el('div',{class:'agcform',style:'grid-column:1/-1;display:grid;gap:8px;margin-top:4px;cursor:auto'},el('label',{},'Quem cancelou',q),el('label',{},'Motivo',mo),
+    el('div',{class:'frow'},el('button',{type:'button',class:'btn primary',onclick:async ev=>{ const bt=ev.currentTarget; if(!q.value.trim()&&!mo.value.trim()){ m.className='msg err'; m.textContent='Diga quem cancelou ou o motivo.'; return; } bt.disabled=true;
+      try{ await db.collection('agenda').doc(a._id).update({cancelada:true,canceladaEm:iso(TODAY),canceladaPor:q.value.trim(),canceladaMotivo:mo.value.trim()}); }catch(err){ bt.disabled=false; m.className='msg err'; m.textContent='Não foi possível salvar.'; writeErr(err); } }},'Marcar como cancelada'),
+      el('button',{type:'button',class:'btn',onclick:()=>f.remove()},'Voltar')),m);
+  card.appendChild(f); q.focus(); }
 function agCard(a,can){
-  const feito=agFeito(a); const dt=d(a.data), hj=iso(TODAY), quando=feito?'feito':!dt?'sem data':a.data===hj?'hoje':a.data===iso(new Date(TODAY.getTime()+DAY))?'amanhã':a.data<hj?'passou':DSEM[dt.getDay()];
+  const feito=agFeito(a); const dt=d(a.data), hj=iso(TODAY), quando=a.cancelada?'cancelada':feito?'feito':!dt?'sem data':a.data===hj?'hoje':a.data===iso(new Date(TODAY.getTime()+DAY))?'amanhã':a.data<hj?'passou':DSEM[dt.getDay()];
   const links=[]; if(a.pendencia&&pen.some(p=>p.id===a.pendencia)) links.push(el('a',{href:'#',onclick:e=>{e.preventDefault();e.stopPropagation();showPend(a.pendencia);}},'Ver pendência '+a.pendencia));
   if(a.frente&&dem.some(x=>x.id===a.frente)) links.push(el('a',{href:'#',onclick:e=>{e.preventDefault();e.stopPropagation();showDet(a.frente);}},'Ver frente'));
   return el('div',{class:'pcard agc',style:'--c:'+(AGCOR[a.tipo]||'var(--muted)')},
     el('div',{class:'pcd agd'},dt?el('b',{},fmt(dt)):el('b',{},'—'),quando+(a.hora?' · '+a.hora:'')),
     el('div',{class:'pcb'},el('div',{class:'pct'},el('span',{class:'agtipo'},a.tipo),' ',a.titulo),a.texto?el('div',{class:'pce'},a.texto):null,
       el('div',{class:'pcm'},[a.local?'Local: '+a.local:'',a.quem?'Registrado por '+a.quem:'',(!window.__PUBLIC__&&!a.publico)?'só interno':''].filter(Boolean).join(' · ')),
+      a.cancelada?el('div',{class:'pce agcancl'},'❌ Cancelada'+(a.canceladaEm?' em '+fmt(d(a.canceladaEm)):'')+(a.canceladaPor?' · por '+a.canceladaPor:'')+(a.canceladaMotivo?' · motivo: '+a.canceladaMotivo:'')):null,
       links.length?el('div',{class:'aglinks'},links):null),
-    can?el('div',{class:'agbt'},el('button',{type:'button',class:'btn',onclick:()=>{agEdit=a;renderAgenda();$('agForm').scrollIntoView({behavior:'smooth',block:'center'});}},'Editar'),feito?null:el('button',{type:'button',class:'btn',onclick:()=>db.collection('agenda').doc(a._id).update({feitoEm:iso(TODAY)}).catch(writeErr)},'Já foi feito'),el('button',{type:'button',class:'btn',onclick:e=>agRemover(a,e.currentTarget)},'Remover da agenda')):null);
+    can?el('div',{class:'agbt'},el('button',{type:'button',class:'btn',onclick:()=>{agEdit=a;renderAgenda();$('agForm').scrollIntoView({behavior:'smooth',block:'center'});}},'Editar'),
+      a.cancelada?el('button',{type:'button',class:'btn',onclick:()=>db.collection('agenda').doc(a._id).update({cancelada:false,canceladaEm:'',canceladaPor:'',canceladaMotivo:''}).catch(writeErr)},'Desfazer cancelamento'):el('button',{type:'button',class:'btn',onclick:e=>agCancelar(a,e.currentTarget)},'Cancelada'),
+      feito?null:el('button',{type:'button',class:'btn',onclick:()=>db.collection('agenda').doc(a._id).update({feitoEm:iso(TODAY)}).catch(writeErr)},'Já foi feito'),el('button',{type:'button',class:'btn',onclick:e=>agRemover(a,e.currentTarget)},'Remover da agenda')):null);
 }
 function renderAgenda(){
   const hj=iso(TODAY);
