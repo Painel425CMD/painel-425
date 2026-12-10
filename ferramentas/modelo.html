@@ -1331,6 +1331,7 @@ function showDet(id){
     if(detStart===x.id){ detStart=null; setTimeout(()=>{ const b=[...act.querySelectorAll('button')].find(b=>b.textContent==='Marcar início da execução'); b&&b.click(); },0); }
     act.appendChild(el('button',{class:'btn primary',type:'button',onclick:()=>{q.hidden=!q.hidden; if(!q.hidden) q.querySelector('select').focus();}},'Registrar ocorrência nesta frente'));
     if(x.sit==='pendente') act.appendChild(el('button',{class:'btn',type:'button',onclick:()=>{q.hidden=false; const s=q.querySelector('select'); s.value='Início'; s.dispatchEvent(new Event('change')); q.querySelector('input[type=date]').focus();}},'Marcar início da execução'));
+    if(x.sit!=='concluida') act.appendChild(el('button',{class:'btn',type:'button',onclick:()=>programar(x)},'📅 Programada'));
     act.appendChild(el('button',{class:'btn',type:'button',onclick:()=>editFrente(x)},'Editar dados da frente'));
     if(!x.otb) act.appendChild(el('button',{class:'btn',type:'button',onclick:()=>marcarNoMapa(x.id)},x.geo?(x.geo.aprox?'Acertar local no mapa':'Mudar local no mapa'):'Marcar no mapa'));
     const dsm=desmembrarForm(x); dsm.hidden=true;
@@ -1548,13 +1549,31 @@ function renderProg(){
       el('div',{class:'pcd'+(atras?' atras':'')},dt?el('b',{},fmt(dt)):el('b',{},'—'),dt?(atras?'data passou':(iso(dt)===iso(TODAY)?'hoje':['dom','seg','ter','qua','qui','sex','sáb'][dt.getDay()])):'sem data'),
       el('div',{class:'pcb'},el('div',{class:'pct'},nomeFr(x)),el('div',{class:'pcs'},(x.titulo?x.local+' · ':'')+x.descricao),x.execucao?el('div',{class:'pce'},x.execucao):(can?el('span',{class:'falta'},'falta detalhar'):null),
         el('div',{class:'pcm'},[x.equipe?'Equipe: '+x.equipe:'Equipe a definir',x.solicitante?'Pedido por '+x.solicitante:'',x.entrada?'em '+fmt(d(x.entrada)):''].filter(Boolean).join(' · '))),
-      can?el('div',{class:'pcbt'},el('button',{class:'btn',type:'button',onclick:e=>{e.stopPropagation(); detStart=x.id; showDet(x.id);}},'Iniciar execução'),el('button',{class:'btn',type:'button',onclick:e=>{e.stopPropagation(); reprogramar(x);}},'Reprogramar'),el('button',{class:'btn lixo',type:'button',title:'Excluir','aria-label':'Excluir '+x.local,onclick:e=>{e.stopPropagation(); excluirFrente(x,e.currentTarget);}},'🗑')):null);
+      can?el('div',{class:'pcbt'},el('button',{class:'btn',type:'button',onclick:e=>{e.stopPropagation(); detStart=x.id; showDet(x.id);}},'Iniciar execução'),el('button',{class:'btn',type:'button',onclick:e=>{e.stopPropagation(); reprogramar(x);}},'Reprogramar'),el('button',{class:'btn',type:'button',onclick:e=>{e.stopPropagation(); programar(x);}},'📅 Programada'),el('button',{class:'btn lixo',type:'button',title:'Excluir','aria-label':'Excluir '+x.local,onclick:e=>{e.stopPropagation(); excluirFrente(x,e.currentTarget);}},'🗑')):null);
   };
   const sec=(t,sub,arr)=>{ const s=el('section',{class:'card'},el('h2',{},t+' ',el('small',{},sub))); const l=el('div',{class:'pclist'}); if(!arr.length) l.appendChild(el('div',{class:'empty'},'Nada por aqui.')); arr.forEach(x=>l.appendChild(card(x))); s.appendChild(l); return s; };
   box.appendChild(sec('Programadas',prog.length+(prog.length===1?' frente com data':' frentes')+' · em ordem de data',prog));
   box.appendChild(sec('Novas, aguardando programação',novas.length+(novas.length===1?' pedido':' pedidos'),novas));
 }
 function proxUtilDe(D){ let t=new Date(d(D).getTime()+DAY); while(t.getDay()===0) t=new Date(t.getTime()+DAY); return iso(t); }
+function programar(x){ // botão "Programada" (Maria, 10/12): início/retomada com data; a frente sai da Atenção até a data
+  const hj=iso(TODAY); const nd=el('input',{type:'date',value:x.progRet?x.progRet.a:proxUtilDe(hj),min:hj});
+  const tx=el('input',{type:'text',placeholder:'O que será feito (ex.: instalação de esgoto e água)',maxlength:'200'}); const eq=el('input',{type:'text',value:x.equipe||'',placeholder:'Equipe'});
+  const m=el('span',{class:'msg'}); const fecha=()=>ov.remove();
+  const ok=el('button',{type:'button',class:'btn primary',onclick:async()=>{ if(!nd.value){ m.className='msg err'; m.textContent='Escolha a data.'; return; }
+    ok.disabled=true; m.className='msg'; m.textContent='Salvando…';
+    try{ if(!db) throw new Error('sem conexão com o banco');
+      const texto='Programada para '+fmt(d(nd.value))+(tx.value.trim()?': '+tx.value.trim():'')+(eq.value.trim()?' · equipe: '+eq.value.trim():'')+'.';
+      await db.collection('eventos').doc(newId()).set({frente:x.id,data:hj,tipo:'Programada',motivo:'',quem:aQuem(),texto,previsao:nd.value,criadoEm:Date.now()});
+      if(eq.value.trim()&&eq.value.trim()!==(x.equipe||'')){ try{ await db.collection('frentes').doc(x.id).update({equipe:eq.value.trim()}); }catch(e2){ console.warn('programar: equipe',e2); } }
+      fecha(); toast(x.local+': programada para '+fmt(d(nd.value))+'.'); }catch(e){ writeErr(e); ok.disabled=false; m.className='msg err'; m.textContent='Não salvou: '+((e&&(e.message||e.code))||'erro desconhecido')+'. Tente de novo.'; } }},'Salvar');
+  const ov=el('div',{class:'ovl',onclick:e=>{ if(e.target===ov) fecha(); }},el('div',{class:'ovbox card',role:'dialog','aria-label':'Programada'},
+    el('h2',{},'📅 Programada ',el('small',{},x.local)),
+    el('div',{class:'cin'},el('p',{class:'msg'},x.progRet?'Hoje está programada para '+fmt(d(x.progRet.a))+'. Salve uma nova data para mudar.':'A frente sai da aba Atenção até essa data. Se a data passar sem registro de início ou execução, ela volta para a Atenção.'),
+      el('label',{class:'cq'},'Data programada',nd),el('label',{class:'cq'},'O que será feito',tx),el('label',{class:'cq'},'Equipe',eq),
+      el('div',{class:'crow'},ok,el('button',{type:'button',class:'btn',onclick:fecha},'Cancelar'),m))));
+  const host=[...document.querySelectorAll('dialog[open]')].pop()||document.body; host.appendChild(ov); nd.focus();
+}
 function reprogramar(x){
   const modo=(x.sit==='andamento'||x.sit==='parada')?'previsao':'inicio'; const atual=modo==='inicio'?x.inicio:x.previsao; const hj=iso(TODAY);
   const nd=el('input',{type:'date',value:proxUtilDe(atual&&atual>=hj?atual:hj),min:hj});
@@ -3210,11 +3229,11 @@ function calcAtencao(){
   // 4. frentes
   dem.forEach(x=>{
     if(x.progRet&&!x.progRet.passou) return; // programada: sai da Atenção até a data
-    if(x.progRet&&x.progRet.passou){ add('alta','Programação não confirmada',x.local,'Estava programada para '+fmt(d(x.progRet.a))+(x.progRet.texto?' ('+corta(x.progRet.texto,90)+')':'')+' e não há registro de que começou. Atualize a frente ou reprograme.',[['Atualizar',()=>showDet(x.id)],['Reprogramar',()=>reprogramar(x)]]); return; }
-    if(x.paradaAgora){ const n=diasDesde(x.paradaAgora.a); if(n>ALERTA_PARADA) add('alta','Frentes paradas',x.local,'Parada há '+n+' dias · '+(x.paradaAgora.motivo||'motivo a confirmar')+' · combine a retomada',[['Atualizar',()=>showDet(x.id)]]); }
-    if(x.sit==='andamento'&&x.previsao&&x.previsao<hj) add('alta','Previsão vencida',x.local,'Previsão de término era '+fmt(d(x.previsao))+' · reprograme ou conclua',[['Reprogramar',()=>reprogramar(x)],['Atualizar',()=>showDet(x.id)]]);
+    if(x.progRet&&x.progRet.passou){ add('alta','Programação não confirmada',x.local,'Estava programada para '+fmt(d(x.progRet.a))+(x.progRet.texto?' ('+corta(x.progRet.texto,90)+')':'')+' e não há registro de que começou. Atualize a frente ou programe nova data.',[['Atualizar',()=>showDet(x.id)],['📅 Programada',()=>programar(x)]]); return; }
+    if(x.paradaAgora){ const n=diasDesde(x.paradaAgora.a); if(n>ALERTA_PARADA) add('alta','Frentes paradas',x.local,'Parada há '+n+' dias · '+(x.paradaAgora.motivo||'motivo a confirmar')+' · combine a retomada',[['📅 Programada',()=>programar(x)],['Atualizar',()=>showDet(x.id)]]); }
+    if(x.sit==='andamento'&&x.previsao&&x.previsao<hj) add('alta','Previsão vencida',x.local,'Previsão de término era '+fmt(d(x.previsao))+' · reprograme ou conclua',[['Reprogramar',()=>reprogramar(x)],['📅 Programada',()=>programar(x)],['Atualizar',()=>showDet(x.id)]]);
     if(x.sit==='andamento'&&!x.otb){ const ult=ultimoSinal(x,hj); const n=ult?diasDesde(ult):0; if(n>=3) add('media','Sem registro recente',x.local,'Em andamento, sem registro há '+n+' dias'+(x.equipe?' · '+x.equipe:''),[['Segue em andamento',async ev=>{ ev.target.disabled=true; const r=await saveEvent({frente:x.id,data:hj,tipo:'Nota',motivo:'',quem:aQuem(),texto:'Segue em andamento (confirmado na aba Atenção).',previsao:''}); if(!r) ev.target.disabled=false; }],['Registrar',()=>showDet(x.id)]]); }
-    if(x.sit==='pendente'&&x.inicio&&x.inicio<hj) add('media','Início atrasado',x.local,'Início previsto para '+fmt(d(x.inicio))+' · marque o início ou reprograme',[['Reprogramar',()=>reprogramar(x)],['Iniciar',()=>{ detStart=x.id; showDet(x.id); }],['Ver',()=>showDet(x.id)]]);
+    if(x.sit==='pendente'&&x.inicio&&x.inicio<hj) add('media','Início atrasado',x.local,'Início previsto para '+fmt(d(x.inicio))+' · marque o início ou reprograme',[['Reprogramar',()=>reprogramar(x)],['📅 Programada',()=>programar(x)],['Iniciar',()=>{ detStart=x.id; showDet(x.id); }],['Ver',()=>showDet(x.id)]]);
     if(x.sit==='pendente'&&x.inicio&&x.inicio>hj){ const n=Math.round((d(x.inicio)-TODAY)/DAY); if(n<=2) add('info','Lembrete: começam em breve',x.local,'Começa '+(n===1?'amanhã':n===2?'depois de amanhã':fmt(d(x.inicio)))+' ('+DSEM[d(x.inicio).getDay()]+', '+fmt(d(x.inicio))+') · '+(x.equipe&&!/^a definir$/i.test(x.equipe)?x.equipe:'equipe a definir')+' · confira equipe, material e se já está na programação',[['Ver',()=>showDet(x.id)],['Reprogramar',()=>reprogramar(x)]]); }
     if(faltaDetalhe(x)) add('info','Falta detalhar o serviço',x.local,x.descricao+(x.equipe?' · '+x.equipe:''),[['Detalhar',()=>editFrente(x)]]);
   });
