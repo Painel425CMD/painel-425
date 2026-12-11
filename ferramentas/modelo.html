@@ -1032,7 +1032,7 @@ function derive(){
     x.paradaAgora = x.sit==='parada' ? pausas[pausas.length-1] : null;
     // RETOMADA/INÍCIO PROGRAMADO (Maria, 10/12): evento "Programada" com a data prevista; vale até aparecer execução, retomada, início ou conclusão nessa data ou depois
     x.progRet=null; if(x.sit!=='concluida'){ const pg=evs.filter(e=>e.tipo==='Programada'&&e.previsao&&e.data<=hj).pop();
-      if(pg&&!evs.some(e=>['Execução','Retomada','Início','Intervenção','Concluída'].includes(e.tipo)&&e.data>=pg.previsao&&e.data<=hj)) x.progRet={a:pg.previsao,em:pg.data,texto:pg.texto||'',passou:pg.previsao<hj}; }
+      if(pg&&!evs.some(e=>['Execução','Retomada','Início','Intervenção','Concluída'].includes(e.tipo)&&e.data>=pg.previsao&&e.data<=hj)) x.progRet={a:pg.previsao,em:pg.data,texto:pg.texto||'',servico:pg.servico||'',equipe:pg.equipe||'',passou:pg.previsao<hj}; }
     return x;
   });
   pen = PD.map(p=>({...p,frente:p.frente?aliasDe(p.frente):p.frente,hist:PH.filter(h=>h.pendencia===p.id&&!(window.__PUBLIC__&&h.interna)).sort((a,b)=>(a.data<b.data?-1:a.data>b.data?1:(a.criadoEm||0)-(b.criadoEm||0)))})); penAbertas = pen.filter(p=>!PFECH.includes(p.situacao));
@@ -1564,7 +1564,7 @@ function programar(x){ // botão "Programada" (Maria, 10/12): início/retomada c
     ok.disabled=true; m.className='msg'; m.textContent='Salvando…';
     try{ if(!db) throw new Error('sem conexão com o banco');
       const texto='Programada para '+fmt(d(nd.value))+(tx.value.trim()?': '+tx.value.trim():'')+(eq.value.trim()?' · equipe: '+eq.value.trim():'')+'.';
-      await db.collection('eventos').doc(newId()).set({frente:x.id,data:hj,tipo:'Programada',motivo:'',quem:aQuem(),texto,previsao:nd.value,criadoEm:Date.now()});
+      await db.collection('eventos').doc(newId()).set({frente:x.id,data:hj,tipo:'Programada',motivo:'',quem:aQuem(),texto,servico:tx.value.trim(),equipe:eq.value.trim(),previsao:nd.value,criadoEm:Date.now()});
       if(eq.value.trim()&&eq.value.trim()!==(x.equipe||'')){ try{ await db.collection('frentes').doc(x.id).update({equipe:eq.value.trim()}); }catch(e2){ console.warn('programar: equipe',e2); } }
       fecha(); toast(x.local+': programada para '+fmt(d(nd.value))+'.'); }catch(e){ writeErr(e); ok.disabled=false; m.className='msg err'; m.textContent='Não salvou: '+((e&&(e.message||e.code))||'erro desconhecido')+'. Tente de novo.'; } }},'Salvar');
   const ov=el('div',{class:'ovl',onclick:e=>{ if(e.target===ov) fecha(); }},el('div',{class:'ovbox card',role:'dialog','aria-label':'Programada'},
@@ -2481,11 +2481,13 @@ function gerarMsg(tipo,dia,sel){
     for(let x of lista){ n++;
       const evD=x.eventos.filter(e=>e.data===D);
       const ovP=tipo==='exec'?progOv(D,x.id):null; if(ovP&&ovP.titulo&&!x._titulo) x={...x,_titulo:ovP.titulo};
-      const st=tipo==='exec'?(evD.some(e=>e.tipo==='Concluída'&&!e.de)?'concluida':x.extra&&x.desfecho==='paliativo'?'paliativo':evD.some(e=>e.tipo==='Parada'||PAROU_HOJE(e))||x.sit==='parada'?'parada':'andamento'):(x.sit==='parada'?'parada':null);
+      const st=tipo==='exec'?(evD.some(e=>e.tipo==='Concluída'&&!e.de)?'concluida':x.extra&&x.desfecho==='paliativo'?'paliativo':evD.some(e=>e.tipo==='Parada'||PAROU_HOJE(e))||x.sit==='parada'?'parada':'andamento'):(x.sit==='parada'&&!(x.progRet&&x.progRet.a<=D)?'parada':null);
+      const pgD=tipo!=='exec'&&x.progRet&&x.progRet.a<=D?x.progRet:null; // programada para este dia (Maria, 11/12): sem "em pausa"
       const iv=st==='parada'?intervNaPausa(x):null;
       linhas.push('*'+n+'. '+(x._titulo||tituloFr(x))+'*'+(iv?' *🔧 Intervenção*':'')+(st?' '+ESTADO[st]:(tipo==='prog'&&x.sit==='pendente'&&!x._avulso?' *🆕 Início*':'')));
       let corpo=[];
       if(x._corpo!==undefined){ if(x._corpo) corpo=corpo.concat(String(x._corpo).split('\n').map(c=>c.trim()).filter(Boolean)); }
+      else if(pgD){ corpo.push(pgD.servico||resumo(x.execucao||x.descricao)); }
       else if(temPartes(x)&&tipo==='exec'&&ovP&&ovP.texto&&!evD.some(e=>e.tipo==='Execução'&&e.texto&&!/^executado conforme a programa/i.test(e.texto))){ corpo=[ovP.texto]; }
       else if(temPartes(x)){ corpo=linhasPartes(x,tipo,D,evD); }
       else if(x.otb){ corpo=otbLinhas(x,tipo,D,evD); }
@@ -2497,7 +2499,7 @@ function gerarMsg(tipo,dia,sel){
       
       corpo=corpo.map(semDatas).map(c=>str(c).replace(/\s*\((?:[^)]*\b(?:RDO|fotos?|cobran[çc]a|print)\b[^)]*)\)/gi,'').trim()).filter(c=>c&&!/^demandas recebidas\.?$/i.test(c));
       corpo.forEach(c=>linhas.push('*'+c.replace(/\*/g,'').trim()+'*'));
-      let resp=(ovP&&ovP.resp&&!/^a definir$/i.test(ovP.resp)?ovP.resp:(x._corpo===undefined?(st==='concluida'&&x.equipe&&FR.some(f=>f.id===x.id&&f.status==='Concluída')?x.equipe:equipesDe(x)):x.equipe))||'';
+      let resp=(pgD&&pgD.equipe&&!(x._corpo!==undefined)?pgD.equipe:ovP&&ovP.resp&&!/^a definir$/i.test(ovP.resp)?ovP.resp:(x._corpo===undefined?(st==='concluida'&&x.equipe&&FR.some(f=>f.id===x.id&&f.status==='Concluída')?x.equipe:equipesDe(x)):x.equipe))||'';
       if((!resp||/^a definir$/i.test(resp))&&/grelha|desobstru|desentup/i.test([x.local,x.descricao,x.execucao,x._titulo].join(' '))) resp='Jair';
       linhas.push('*Responsável: '+(resp||'a definir')+'*','');
     } }
@@ -2863,13 +2865,12 @@ function pareceAtendido(p){ if(p.situacao==='atendido'||p.varios) return null; c
 function pontoTxt(p){ return corta(p.local,90); }
 function otbLinhas(x,tipo,D,evD){ const out=[]; const ps=x.pontos||[];
   if(tipo==='exec'){ const o=OT.find(o=>o.data===D); const ex=(evD||[]).filter(e=>e.tipo==='Execução'&&e.texto&&!e.de);
-    out.push(o?'Vias atendidas: '+o.vias.join(', '):ex.length?resumo(ex[0].texto):'Tapa-buraco sob demanda segundo ordem de priorização do fiscal Wesley');
+    out.push(o?'Vias atendidas: '+o.vias.join(', '):ex.length?resumo(ex[0].texto):'Continuidade da Operação Tapa-Buraco sob demanda');
     for(const p of ps.filter(p=>p.situacao==='atendido'&&p.feitoEm===D)) out.push('✅ '+pontoTxt(p)+': atendido');
     for(const p of ps.filter(p=>p.situacao==='andamento'&&(!p.inicio||p.inicio<=D))){ const e=(evD||[]).find(e=>e.de===p.de&&e.texto&&(e.tipo==='Execução'||e.tipo==='Nota')); out.push('🚧 '+pontoTxt(p)+' (desde '+fmt(d(p.inicio||p.entrada))+')'+(e?': '+resumo(e.texto):': em andamento')); }
     return out; }
-  out.push('Tapa-buraco sob demanda segundo ordem de priorização do fiscal Wesley');
-  for(const p of ps.filter(p=>p.situacao==='andamento')) out.push('🚧 '+pontoTxt(p)+' (desde '+fmt(d(p.inicio||p.entrada))+')');
-  for(const p of ps.filter(p=>p.situacao==='aguardando')) out.push('Ponto pedido: '+pontoTxt(p)+(p.aguarda?' – aguarda '+p.aguarda:''));
+  // PROGRAMAÇÃO (Maria, 10/12 e 11/12): a OTB sai só com esta linha, sem vias, pontos ou detalhamento
+  out.push('Continuidade da Operação Tapa-Buraco sob demanda');
   return out; }
 function pontoDe(id){ const f=FR.find(z=>z.id===id)||FRU.find(z=>z.id===id);
   if(f){ const and=f.status==='Em execução'||(f.inicio&&f.inicio<=iso(TODAY)&&f.status!=='Programada'); return {de:f.id,local:f.local,descricao:f.descricao,solicitante:f.solicitante||'',entrada:f.entrada||'',situacao:and?'andamento':'aguardando',inicio:and?(f.inicio||iso(TODAY)):'',feitoEm:'',varios:false,aguarda:''}; }
@@ -3515,7 +3516,7 @@ render();
     if(!s.metadata.fromCache) loaded.frentes=true; done(); render();
   },onErr);
   db.collection('eventos').onSnapshot(s=>{
-    EV=s.docs.map(x=>{const v=x.data()||{};return {_id:x.id,frente:str(v.frente),data:isoOk(v.data)||'',tipo:str(v.tipo),motivo:str(v.motivo),quem:str(v.quem),texto:str(v.texto),previsao:isoOk(v.previsao),criadoEm:typeof v.criadoEm==='number'?v.criadoEm:0};}).filter(e=>e.data&&e.frente);
+    EV=s.docs.map(x=>{const v=x.data()||{};return {_id:x.id,frente:str(v.frente),data:isoOk(v.data)||'',tipo:str(v.tipo),motivo:str(v.motivo),quem:str(v.quem),texto:str(v.texto),previsao:isoOk(v.previsao),servico:str(v.servico),equipe:str(v.equipe),criadoEm:typeof v.criadoEm==='number'?v.criadoEm:0};}).filter(e=>e.data&&e.frente);
     if(!s.metadata.fromCache) loaded.eventos=true; done(); render();
   },onErr);
   db.collection('pendhist').onSnapshot(s=>{
