@@ -2775,6 +2775,16 @@ function renderMontarLista(){
   bloco('Hoje e próximas',prox,t?'Nada encontrado.':'Nenhuma programação para hoje ou os próximos dias.');
   bloco('Anteriores',ant,t?'Nada encontrado.':'Nenhuma programação anterior salva.');
 }
+// "Editar" na lista de cima atualiza o texto de baixo (Maria, 11/12): troca só o bloco do item; se não achar, gera tudo de novo
+function mBlocoItem(e){ const v=mVirtual(e,mDia); if(!v) return null; const ls=gerarMsg('prog',mDia,[v]).texto.split('\n'); const i=ls.findIndex(l=>/^\*?\s*\d+\.\s/.test(l)); if(i<0) return null; const out=[]; for(let j=i;j<ls.length&&ls[j].trim();j++) out.push(ls[j]); return out; }
+const mTitKey=l=>norm(String(l).replace(/^\*?\s*\d+\.\s*/,'').replace(/\*\s*(?:🆕|🚧|⏸️|✅|🔧|🩹)[^*]*\*/g,'').replace(/\*/g,'')).trim();
+function mAtualizaTexto(antes,depois){ const P=PROG[mDia]; if(!P||!P.texto){ mRegen=true; return; }
+  if(!antes||!depois){ mRegen=true; return; }
+  const ls=P.texto.split('\n'); const k=mTitKey(antes[0]); const i=ls.findIndex(l=>/^\*?\s*\d+\.\s/.test(l)&&mTitKey(l)===k);
+  if(i<0){ mRegen=true; return; }
+  let j=i; while(j<ls.length&&ls[j].trim()) j++;
+  const num=(ls[i].match(/^\*?\s*(\d+)\./)||[])[1]; const novo=depois.slice(); if(num) novo[0]=novo[0].replace(/^(\*?\s*)\d+\./,'$1'+num+'.');
+  ls.splice(i,j-i,...novo); mSalvarTexto(mDia,ls.join('\n')); }
 function mEditForm(e){
   const v=mVirtual(e,mDia)||{}; const base=mVirtual0(e,mDia)||{};
   const tit=el('input',{type:'text',maxlength:'140'}); tit.value=e.k==='t'?(e.titulo||''):(e.ov&&e.ov.titulo)||(base._titulo||tituloFr(base));
@@ -2786,12 +2796,12 @@ function mEditForm(e){
     el('label',{},'Nome da tarefa (título na mensagem)',tit), loc?el('label',{},'Onde',loc):null,
     el('label',{},'Descrição (linha abaixo do título)',tx), el('label',{},'Responsável',rs),
     gfr?el('label',{class:'mchk2'},gfr,' Salvar também na frente (descrição do que está sendo executado e equipe), para valer nos próximos dias'):null,
-    el('div',{class:'mbt'},el('button',{type:'submit',class:'btn primary'},'Salvar'),e.k!=='t'&&e.ov?el('button',{type:'button',class:'btn',onclick:()=>{ e.ov=null; mSalvar(); renderMontar(); }},'Voltar ao original'):null,el('button',{type:'button',class:'btn',onclick:()=>f.remove()},'Cancelar')));
-  f.addEventListener('submit',async ev=>{ ev.preventDefault();
+    el('div',{class:'mbt'},el('button',{type:'submit',class:'btn primary'},'Salvar'),e.k!=='t'&&e.ov?el('button',{type:'button',class:'btn',onclick:()=>{ const antes=mBlocoItem(e); e.ov=null; mAtualizaTexto(antes,mBlocoItem(e)); mSalvar(); renderMontar(); }},'Voltar ao original'):null,el('button',{type:'button',class:'btn',onclick:()=>f.remove()},'Cancelar')));
+  f.addEventListener('submit',async ev=>{ ev.preventDefault(); const antes=e.on?mBlocoItem(e):null;
     if(e.k==='t'){ e.titulo=tit.value.trim()||e.titulo; e.texto=tx.value.trim(); e.resp=rs.value.trim(); e.local=loc.value.trim(); }
     else { e.ov={titulo:tit.value.trim(),texto:tx.value.trim(),resp:rs.value.trim()}; if(e.ov.titulo===(base._titulo||tituloFr(base))) e.ov.titulo=''; if(e.ov.texto===corpoPadrao(base)) e.ov.texto=''; if(e.ov.resp===(base.equipe||'')) e.ov.resp=''; if(!e.ov.titulo&&!e.ov.texto&&!e.ov.resp) e.ov=null;
       if(gfr&&gfr.checked){ const upd={}; if(rs.value.trim()) upd.equipe=rs.value.trim(); if(tx.value.trim()) upd.execucao=tx.value.trim().replace(/^Continuidade:\s*/i,''); try{ await db.collection('frentes').doc(e.id).update(upd); }catch(err){ writeErr(err); } } }
-    mSalvar(); f.remove(); renderMontar(); });
+    if(e.on) mAtualizaTexto(antes,mBlocoItem(e)); mSalvar(); f.remove(); renderMontar(); });
   return f;
 }
 function proxIdFrente(){ const ids=FR.map(f=>+(f.id.match(/^D-(\d+)$/)||[0,0])[1]); return 'D-'+String(Math.max(0,...ids)+1).padStart(3,'0'); }
