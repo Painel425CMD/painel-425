@@ -2474,7 +2474,7 @@ function gerarMsg(tipo,dia,sel){
   } else itens=sel||progPadrao(D);
   const extra=x=>tipo==='exec'&&!!x.extra&&x.entrada===D; // só o que foi lançado como extra (Maria, 02/12)
   const grupos=[['🏗️ *EQUIPE PRÓPRIA SINARCO - 425*',itens.filter(x=>!TERC.test(x.equipe)&&!extra(x))],['🤝 *– EQUIPES TERCEIRIZADAS*',juntaPaisFilhos(itens.filter(x=>TERC.test(x.equipe)&&!extra(x)),tipo,D)]];
-  if(tipo==='exec') grupos.push(['🟩 *INCLUSÃO DE SERVIÇOS EXTRAS*',itens.filter(extra)]);
+  if(tipo==='exec') grupos.push(['➕ *SERVIÇOS EXTRAS*',itens.filter(extra)]);
   const linhas=[tipo==='exec'?'*✅ SERVIÇOS EXECUTADOS – '+dstr+'*':'*📝 PROGRAMAÇÃO DE SERVIÇOS – '+dstr+'*'];
   let n=0; const fotos=[]; const faltas=[];
   for(const [titulo,lista] of grupos){ if(!lista.length) continue; linhas.push('',titulo,'');
